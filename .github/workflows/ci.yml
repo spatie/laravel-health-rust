@@ -26,8 +26,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - uses: rustsec/audit-check@v2
-        env:
-          RUSTUP_TOOLCHAIN: stable
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+      - run: cargo +stable install cargo-audit --locked
+      - run: cargo +stable audit --file Cargo.lock
