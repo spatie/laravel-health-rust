@@ -6,7 +6,7 @@ import re
 root = Path(__file__).resolve().parent.parent
 pages = sorted((root / "docs").rglob("*.md"))
 for page in pages + [root / "README.md", root / "PARITY.md"]:
-    text = page.read_text()
+    text = page.read_text(encoding="utf-8")
     if page in pages:
         assert re.match(r"---\ntitle: .+\n(?:weight: \d+\n)?---\n", text), page
     assert len(re.findall(r"^```", text, re.M)) % 2 == 0, page
