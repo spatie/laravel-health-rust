@@ -1,0 +1,212 @@
+//! Transport-independent HTTP handlers. Mount behind application authorization.
+use crate::{Context, Health, Result, RunOptions, Snapshot};
+use std::collections::BTreeMap;
+use subtle::ConstantTimeEq;
+
+#[derive(Debug, Clone, Default)]
+pub struct Request {
+    pub headers: BTreeMap<String, String>,
+    pub fresh: bool,
+}
+
+impl Request {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Response {
+    pub status: u16,
+    pub headers: BTreeMap<String, String>,
+    pub body: String,
+}
+
+impl Response {
+    fn new(status: u16, content_type: &str, body: String) -> Self {
+        Self { status,body,headers:BTreeMap::from([
+            ("Content-Type".into(),content_type.into()),
+            ("Cache-Control".into(),"no-store, no-cache, must-revalidate".into()),
+            ("X-Content-Type-Options".into(),"nosniff".into()),
+            ("Content-Security-Policy".into(),"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'".into()),
+        ]) }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Endpoint {
+    Dashboard,
+    Json,
+    Simple,
+    OhDear,
+}
+
+pub struct EndpointOptions {
+    pub secret_token: Option<String>,
+    pub oh_dear_secret: Option<String>,
+    pub always_send_fresh_results: bool,
+    pub failure_status: u16,
+    pub treat_skipped_as_failure: bool,
+    pub theme: Theme,
+    pub application: String,
+}
+
+#[derive(Clone, Copy, Default)]
+pub enum Theme {
+    #[default]
+    Light,
+    Dark,
+}
+
+impl Default for EndpointOptions {
+    fn default() -> Self {
+        Self {
+            secret_token: None,
+            oh_dear_secret: None,
+            always_send_fresh_results: false,
+            failure_status: 200,
+            treat_skipped_as_failure: true,
+            theme: Theme::Light,
+            application: "Application".into(),
+        }
+    }
+}
+
+pub fn handle(
+    endpoint: Endpoint,
+    request: &Request,
+    options: &EndpointOptions,
+    health: &mut Health,
+    context: &Context<'_>,
+) -> Result<Response> {
+    if options
+        .secret_token
+        .as_ref()
+        .is_some_and(|secret| !authorized(secret, request.header("X-Secret-Token")))
+    {
+        return Ok(Response::new(
+            403,
+            "application/json",
+            r#"{"error":"Forbidden"}"#.into(),
+        ));
+    }
+    if matches!(endpoint, Endpoint::OhDear)
+        && !options
+            .oh_dear_secret
+            .as_ref()
+            .is_some_and(|secret| authorized(secret, request.header("oh-dear-health-check-secret")))
+    {
+        return Ok(Response::new(
+            403,
+            "application/json",
+            r#"{"error":"Forbidden"}"#.into(),
+        ));
+    }
+    if request.fresh
+        || (options.always_send_fresh_results && !matches!(endpoint, Endpoint::Dashboard))
+    {
+        health.run(context, RunOptions::default())?;
+    }
+    let snapshot = health.latest()?;
+    let healthy = snapshot
+        .as_ref()
+        .is_some_and(|s| s.all_checks_ok(options.treat_skipped_as_failure));
+    Ok(match endpoint {
+        Endpoint::Simple => Response::new(
+            if healthy { 200 } else { 503 },
+            "application/json",
+            format!("{{\"healthy\":{healthy}}}"),
+        ),
+        Endpoint::Json | Endpoint::OhDear => {
+            let failed = snapshot
+                .as_ref()
+                .is_some_and(|s| !s.all_checks_ok(options.treat_skipped_as_failure));
+            let status = if failed { options.failure_status } else { 200 };
+            Response::new(
+                status,
+                "application/json",
+                snapshot
+                    .map(|s| serde_json::to_string(&s))
+                    .transpose()?
+                    .unwrap_or_default(),
+            )
+        }
+        Endpoint::Dashboard => Response::new(
+            200,
+            "text/html; charset=utf-8",
+            dashboard(snapshot.as_ref(), options),
+        ),
+    })
+}
+
+fn authorized(secret: &str, supplied: Option<&str>) -> bool {
+    !secret.is_empty()
+        && supplied.is_some_and(|provided| bool::from(secret.as_bytes().ct_eq(provided.as_bytes())))
+}
+
+pub fn escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+pub fn dashboard(snapshot: Option<&Snapshot>, options: &EndpointOptions) -> String {
+    let dark = matches!(options.theme, Theme::Dark);
+    let (heading, description) = match snapshot {
+        None => (
+            "No results yet".to_owned(),
+            "Run health:check to collect the first results.".to_owned(),
+        ),
+        Some(s) => {
+            let issues = s
+                .check_results
+                .iter()
+                .filter(|r| {
+                    r.status != crate::Status::Ok
+                        && (options.treat_skipped_as_failure || r.status != crate::Status::Skipped)
+                })
+                .count();
+            let heading = if issues == 0 {
+                "All checks are healthy".into()
+            } else if issues == 1 {
+                "1 check needs attention".into()
+            } else {
+                format!("{issues} checks need attention")
+            };
+            let date = i64::try_from(s.finished_at)
+                .ok()
+                .and_then(|t| jiff::Timestamp::from_second(t).ok())
+                .map(|t| {
+                    t.to_zoned(jiff::tz::TimeZone::UTC)
+                        .strftime("%d %b %Y at %H:%M:%S UTC")
+                        .to_string()
+                })
+                .unwrap_or_else(|| s.finished_at.to_string());
+            (heading, format!("Last checked {date}"))
+        }
+    };
+    let mut rows = String::new();
+    if let Some(snapshot) = snapshot {
+        let mut results: Vec<_> = snapshot.check_results.iter().collect();
+        results.sort_by_key(|r| r.label.to_lowercase());
+        for result in results {
+            rows.push_str(&format!("<tr><th scope=\"row\">{}</th><td><span class=\"status {}\">{}</span></td><td><strong>{}</strong><p>{}</p></td></tr>",escape(&result.label),result.status.as_str(),result.status.as_str(),escape(result.summary()),escape(&result.notification_message)));
+        }
+    }
+    format!(
+        r#"<!doctype html><html lang="en" data-theme="{}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{} health</title><style>{}</style></head><body><main><header><span class="wordmark">spatie<span class="brand-dot">.</span></span><span>Application health</span></header><section aria-labelledby="health-heading"><p class="application">{}</p><h1 id="health-heading">{}</h1><p class="checked">{}</p></section><div class="results"><table><caption>Health check results</caption><thead><tr><th scope="col">Check</th><th scope="col">Status</th><th scope="col">Result</th></tr></thead><tbody>{}</tbody></table></div><footer>Spatie Health &middot; Results reflect the last completed run, not live availability.</footer></main></body></html>"#,
+        if dark { "dark" } else { "light" },
+        escape(&options.application),
+        include_str!("dashboard.css"),
+        escape(&options.application),
+        heading,
+        escape(&description),
+        rows
+    )
+}

@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""Validate guide metadata, fenced examples and local Markdown links."""
+from pathlib import Path
+import re
+
+root = Path(__file__).resolve().parent.parent
+pages = sorted((root / "docs").rglob("*.md"))
+for page in pages + [root / "README.md", root / "PARITY.md"]:
+    text = page.read_text()
+    if page in pages:
+        assert re.match(r"---\ntitle: .+\n(?:weight: \d+\n)?---\n", text), page
+    assert len(re.findall(r"^```", text, re.M)) % 2 == 0, page
+    assert not re.search(r"^```(?:php|rust,ignore)", text, re.M), page
+    for link in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", text):
+        if ":" not in link and not link.startswith("#"):
+            assert (page.parent / link).exists(), (page, link)
+print(f"Validated {len(pages)} guide pages, fences and local links")

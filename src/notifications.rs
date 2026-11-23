@@ -1,0 +1,153 @@
+use crate::{Context, Result, Snapshot, Status};
+use serde_json::{Value, json};
+use std::{sync::Arc, time::Duration};
+
+pub trait NotificationChannel: Send + Sync {
+    fn name(&self) -> &str;
+    fn send(&self, application: &str, results: &Snapshot) -> Result<()>;
+}
+
+pub struct Notifications {
+    pub enabled: bool,
+    pub only_on_failure: bool,
+    pub throttle: Duration,
+    pub throttle_key: String,
+    pub application: String,
+    pub channels: Vec<Box<dyn NotificationChannel>>,
+}
+
+impl Default for Notifications {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            only_on_failure: false,
+            throttle: Duration::from_secs(3600),
+            throttle_key: "health:notification:".into(),
+            application: "Application".into(),
+            channels: vec![],
+        }
+    }
+}
+
+impl Notifications {
+    pub fn send(&self, context: &Context<'_>, snapshot: &Snapshot) -> Result<()> {
+        if !self.enabled {
+            return Ok(());
+        }
+        let selected = Snapshot {
+            finished_at: snapshot.finished_at,
+            check_results: snapshot
+                .check_results
+                .iter()
+                .filter(|r| {
+                    !r.notification_message.is_empty()
+                        && (!self.only_on_failure || r.status == Status::Failed)
+                })
+                .cloned()
+                .collect(),
+        };
+        if selected.check_results.is_empty() {
+            return Ok(());
+        }
+        for channel in &self.channels {
+            let key = format!("{}{}", self.throttle_key, channel.name());
+            if !self.throttle.is_zero()
+                && !context
+                    .cache
+                    .add(&key, json!(context.now()), self.throttle)?
+            {
+                continue;
+            }
+            if let Err(error) = channel.send(&self.application, &selected) {
+                if !self.throttle.is_zero() {
+                    context.cache.forget(&key)?;
+                }
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+}
+
+pub trait Mailer: Send + Sync {
+    fn send(&self, from: &str, to: &[String], subject: &str, text: &str) -> Result<()>;
+}
+
+pub struct MailChannel {
+    pub mailer: Arc<dyn Mailer>,
+    pub from: String,
+    pub to: Vec<String>,
+}
+
+impl NotificationChannel for MailChannel {
+    fn name(&self) -> &str {
+        "mail"
+    }
+    fn send(&self, application: &str, results: &Snapshot) -> Result<()> {
+        let text = results
+            .check_results
+            .iter()
+            .map(|r| format!("{}: {}\n{}", r.label, r.summary(), r.notification_message))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        self.mailer.send(
+            &self.from,
+            &self.to,
+            &format!("{application} health check results"),
+            &text,
+        )
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum WebhookKind {
+    Slack,
+    Teams,
+}
+
+pub struct WebhookChannel {
+    pub kind: WebhookKind,
+    pub url: String,
+    pub client: reqwest::blocking::Client,
+}
+
+impl WebhookChannel {
+    pub fn payload(&self, application: &str, results: &Snapshot) -> Value {
+        let heading = format!("{application} health check results");
+        match self.kind {
+            WebhookKind::Slack => {
+                json!({ "text": heading, "attachments": results.check_results.iter().map(|r| json!({"title": r.label, "text": r.notification_message, "color": r.status.slack_color()})).collect::<Vec<_>>() })
+            }
+            WebhookKind::Teams => {
+                let mut body = vec![
+                    json!({"type": "TextBlock", "text": heading, "weight": "Bolder", "size": "Medium", "wrap": true}),
+                ];
+                body.extend(results.check_results.iter().map(|r| json!({"type":"Container", "separator":true, "items":[
+                    {"type":"TextBlock", "text":format!("{}: {}",r.label,r.summary()), "weight":"Bolder", "color":r.status.teams_color(), "wrap":true},
+                    {"type":"TextBlock", "text":r.notification_message, "wrap":true, "spacing":"Small"}
+                ]})));
+                json!({"type":"message", "attachments":[{"contentType":"application/vnd.microsoft.card.adaptive", "contentUrl":null, "content":{
+                    "$schema":"http://adaptivecards.io/schemas/adaptive-card.json", "type":"AdaptiveCard", "version":"1.4", "msteams":{"width":"Full"}, "body":body
+                }}]})
+            }
+        }
+    }
+}
+
+impl NotificationChannel for WebhookChannel {
+    fn name(&self) -> &str {
+        match self.kind {
+            WebhookKind::Slack => "slack",
+            WebhookKind::Teams => "teams",
+        }
+    }
+    fn send(&self, application: &str, results: &Snapshot) -> Result<()> {
+        self.client
+            .post(&self.url)
+            .timeout(Duration::from_secs(10))
+            .json(&self.payload(application, results))
+            .send()?
+            .error_for_status()?;
+        Ok(())
+    }
+}
