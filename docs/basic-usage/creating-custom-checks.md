@@ -21,6 +21,8 @@ impl Check for YourCustomCheck {
 }
 ```
 
+<a id="creating-results"></a>
+
 ## Creating results
 
 The `run` method should always return a `Result<CheckResult>`. Using this object you can instruct the package to report a failure, to send a notification, and add meta information. Return an error if the check could not complete.

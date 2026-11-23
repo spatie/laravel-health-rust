@@ -13,7 +13,10 @@ for page in pages + [root / "README.md", root / "PARITY.md"]:
     assert not re.search(r"^```(?:php|rust,)", text, re.M), page
     for example in re.findall(r"^```rust\n(.*?)^```", text, re.M | re.S):
         assert not re.search(r"^(?:#(?: |$)|fn )", example, re.M), page
-    for link in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", text):
+    for link, fragment in re.findall(r"\]\(([^)#]+)(?:#([^)]*))?\)", text):
         if ":" not in link and not link.startswith("#"):
-            assert (page.parent / link).exists(), (page, link)
+            target = page.parent / link
+            assert target.exists(), (page, link)
+            if fragment:
+                assert f'id="{fragment}"' in target.read_text(encoding="utf-8"), (page, link, fragment)
 print(f"Validated {len(pages)} guide pages, fences and local links")
