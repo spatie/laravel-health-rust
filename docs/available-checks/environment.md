@@ -3,7 +3,7 @@ title: Environment
 weight: 11
 ---
 
-This check makes sure your application is running in the right environment. By default, it will fail when `app.env` is not `production`.
+This check will make sure your application is running in the right environment. By default, this check will fail when the environment is not equal to `production`.
 
 ## Usage
 
@@ -14,7 +14,6 @@ use spatie_health::{Check, Health, checks::EnvironmentCheck};
 
 let mut health = Health::new();
 health.checks([EnvironmentCheck::new().registered()])?;
-# Ok::<(), spatie_health::Error>(())
 ```
 
 ### Customizing the environment

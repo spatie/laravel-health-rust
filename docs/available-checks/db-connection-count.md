@@ -13,24 +13,39 @@ Supply a `DatabaseDiagnostics` adapter. Enable `service-clients` to use `adapter
 
 ## Usage
 
-Here's how you can let the check fail when there are more than 100 connections. Optionally, you can also specify a warning threshold.
+Here's how you can register the check and let it fail when there are more than 100 connections.
 
-```rust,no_run
-# use spatie_health::checks::{DatabaseConnectionCountCheck, DatabaseDiagnostics};
-# fn example(database: std::sync::Arc<dyn DatabaseDiagnostics>) {
-let check = DatabaseConnectionCountCheck::new(database)
-    .warn_when_more_connections_than(50)
-    .fail_when_more_connections_than(100);
-# }
+```rust
+use spatie_health::{Check, Health, checks::DatabaseConnectionCountCheck};
+
+let mut health = Health::new();
+health.checks([
+    DatabaseConnectionCountCheck::new(database)
+        .fail_when_more_connections_than(100)
+        .registered(),
+])?;
+```
+
+Optionally, you can also specify a warning threshold.
+
+```rust
+use spatie_health::{Check, Health, checks::DatabaseConnectionCountCheck};
+
+let mut health = Health::new();
+health.checks([
+    DatabaseConnectionCountCheck::new(database)
+        .warn_when_more_connections_than(50)
+        .fail_when_more_connections_than(100)
+        .registered(),
+])?;
 ```
 
 ### Specifying the database connection
 
 To check another database connection, call `connection_name`.
 
-```rust,no_run
-# use spatie_health::checks::{DatabaseConnectionCountCheck, DatabaseDiagnostics};
-# fn example(database: std::sync::Arc<dyn DatabaseDiagnostics>) {
+```rust
+use spatie_health::checks::DatabaseConnectionCountCheck;
+
 let check = DatabaseConnectionCountCheck::new(database).connection_name("another-connection-name");
-# }
 ```

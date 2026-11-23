@@ -3,21 +3,19 @@ title: As JSON
 weight: 4
 ---
 
-Use `Endpoint::Json` to render the latest results of all checks as JSON. Call `web::handle` from your router on any URL you choose.
+The package contains an `Endpoint::Json` handler that can be used to render the latest results of all checks as JSON. Simply call that handler in your routes on any URL you desire. Your router supplies the `request` and application `context`.
 
-```rust,no_run
-use spatie_health::{Context, Health, web::{self, Endpoint, EndpointOptions, Request, Response}};
+```rust
+use spatie_health::web::{self, Endpoint, EndpointOptions};
 
-fn results(health: &mut Health, context: &Context<'_>, request: &Request) -> spatie_health::Result<Response> {
-    web::handle(Endpoint::Json, request, &EndpointOptions::default(), health, context)
-}
+let response = web::handle(Endpoint::Json, &request, &EndpointOptions::default(), &mut health, &context)?;
 ```
 
-If you don't want these results to be public, take care of authorization yourself.
+If you don't want these results to be public, be sure to take care of authorization yourself.
 
 ## Running the checks
 
-To run the checks in the same request, pass the `fresh` query parameter.
+If you want to run the checks in the same request, you can pass the `fresh` query parameter.
 
 ```text
 https://example.com/health?fresh
@@ -27,4 +25,4 @@ Set `Request::fresh` from that query parameter in your router. This way you'll s
 
 ## Status codes
 
-By default, a 200 response is returned regardless of the results. Set `EndpointOptions::failure_status` to change the status code returned when a check is unhealthy.
+By default, a 200 response will be returned regardless of the results. You can change the status code that will be returned if a check fails using `EndpointOptions::failure_status`.

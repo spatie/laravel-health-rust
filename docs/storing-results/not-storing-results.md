@@ -3,7 +3,9 @@ title: Not storing results
 weight: 4
 ---
 
-If you only want to trigger checks [by visiting the HTTP or JSON endpoints](../viewing-results/on-a-webpage.md#running-the-checks-before-rendering-the-page), you can keep results in memory instead of storing them permanently.
+If you only want to trigger the checks [by visiting the HTTP or JSON endpoints](../viewing-results/on-a-webpage.md#running-the-checks-before-rendering-the-page), you may opt not to store any results permanently.
+
+You can configure the store like this:
 
 ```rust
 use spatie_health::{Health, stores::InMemoryStore};

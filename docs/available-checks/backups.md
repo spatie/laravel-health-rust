@@ -3,15 +3,19 @@ title: Backups
 weight: 2
 ---
 
-`BackupsCheck` verifies that your backups are up to date. It can check:
-- the age of the youngest backup
-- the age of the oldest backup
+Using a backup tool you can create backups of your application. The backups are stored as zip files in a directory.
+
+The `BackupsCheck` will verify if your backups are up to date. It can check:
+- if the youngest backup has been made before a certain date
+- if the oldest backup was made after a certain date
 - the number of backups
 - the size of the backups
 
 ## Usage
 
-Use `GlobBackups` to specify where the backups are stored. It accepts a glob pattern.
+Here's how you can register the check.
+
+You can use `GlobBackups` to specify the directory where the backups are stored. It accepts a glob pattern.
 
 ```rust
 use std::sync::Arc;
@@ -21,60 +25,102 @@ let mut health = Health::new();
 health.checks([
     BackupsCheck::new(Arc::new(GlobBackups::new("/path/to/backups/*.zip"))).registered(),
 ])?;
-# Ok::<(), spatie_health::Error>(())
 ```
 
 ### Check the number of the backups
 
-Set `minimum_number` and `maximum_number` to check that the number of backups is within a range.
+You can use `minimum_number` and `maximum_number` to check if the number of backups is within a certain range. You can specify a minimum and/or a maximum.
 
 ```rust
-# use std::sync::Arc;
-# use spatie_health::checks::{BackupsCheck, GlobBackups};
+use std::sync::Arc;
+use spatie_health::{Check, Health, checks::{BackupsCheck, GlobBackups}};
+
 let mut check = BackupsCheck::new(Arc::new(GlobBackups::new("/path/to/backups/*.zip")));
 check.minimum_number = Some(5);
 check.maximum_number = Some(10);
+
+let mut health = Health::new();
+health.checks([check.registered()])?;
 ```
 
 ### Check the age of the backups
 
-Set `youngest_newer_than` to require a backup newer than a given Unix timestamp. Set `oldest_older_than` to require a backup older than a given timestamp.
+You can use `youngest_newer_than` to check if the youngest backup is newer than a certain Unix timestamp.
 
-Here's how to require a backup from the past day and one older than a week.
+Here's an example where we make sure the most recent backup is not older than 1 day.
 
 ```rust
-# use std::sync::Arc;
-# use spatie_health::checks::{BackupsCheck, GlobBackups};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{sync::Arc, time::{SystemTime, UNIX_EPOCH}};
+use spatie_health::{Check, Health, checks::{BackupsCheck, GlobBackups}};
 
 let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
 let mut check = BackupsCheck::new(Arc::new(GlobBackups::new("/path/to/backups/*.zip")));
 check.youngest_newer_than = Some(now - 86400);
+
+let mut health = Health::new();
+health.checks([check.registered()])?;
+```
+
+You can use `oldest_older_than` to check if the oldest backup is older than a certain Unix timestamp.
+
+Here's an example where we make sure the oldest backup is older than 1 week.
+
+```rust
+use std::{sync::Arc, time::{SystemTime, UNIX_EPOCH}};
+use spatie_health::{Check, Health, checks::{BackupsCheck, GlobBackups}};
+
+let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+let mut check = BackupsCheck::new(Arc::new(GlobBackups::new("/path/to/backups/*.zip")));
 check.oldest_older_than = Some(now - 7 * 86400);
-# Ok::<(), Box<dyn std::error::Error>>(())
+
+let mut health = Health::new();
+health.checks([check.registered()])?;
 ```
 
 ### Specify a minimum size
 
-Set `minimum_size_mb` to require at least one eligible backup of that size or larger.
+You can use `minimum_size_mb` to specify a minimum size for the backups. Only backups that are at least the specified size will be considered valid.
 
 ```rust
-# use std::sync::Arc;
-# use spatie_health::checks::{BackupsCheck, GlobBackups};
+use std::sync::Arc;
+use spatie_health::{Check, Health, checks::{BackupsCheck, GlobBackups}};
+
 let mut check = BackupsCheck::new(Arc::new(GlobBackups::new("/path/to/backups/*.zip")));
 check.minimum_size_mb = 20;
+
+let mut health = Health::new();
+health.checks([check.registered()])?;
 ```
 
 ### Check backups on external filesystems
 
-Supply a `BackupSource` implementation to read backups from an external filesystem.
-
-You can limit size validation to the first and last backup with `only_check_size_on_first_and_last`. For local filenames containing dates, set `GlobBackups::modified_format` using strftime tokens.
+You can supply a `BackupSource` adapter for any filesystem you have configured in your application. This is useful when the backups are stored on an external filesystem.
 
 ```rust
-use spatie_health::checks::GlobBackups;
+use spatie_health::{Check, Health, checks::BackupsCheck};
+
+let mut health = Health::new();
+health.checks([BackupsCheck::new(backups).registered()])?;
+```
+
+Checking backup files on external filesystems can be slow if you have a lot of backup files. Your `BackupSource` adapter can parse the modified date from each filename instead of reading its metadata. You can also limit the size check to only the first and last backup files with `only_check_size_on_first_and_last`.
+
+For local filenames containing dates, set `GlobBackups::modified_format` using strftime tokens:
+
+```rust
+use std::sync::Arc;
+use spatie_health::{Check, Health, checks::{BackupsCheck, GlobBackups}};
 
 let mut source = GlobBackups::new("/path/to/backups/*.zip");
 source.modified_format = Some("%Y-%m-%d_%H-%M-%S".into());
 source.timezone = "Europe/Brussels".into();
+
+let mut check = BackupsCheck::new(Arc::new(source));
+check.minimum_size_mb = 20;
+check.only_check_size_on_first_and_last = true;
+
+let mut health = Health::new();
+health.checks([check.registered()])?;
 ```
+
+For files that contain more than just the date you can use a format like `backup_%Y%m%d_%H%M%S`, which would parse a file with the name `backup_20240101_120000.sql.zip`.

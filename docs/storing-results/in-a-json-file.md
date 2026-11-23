@@ -3,7 +3,7 @@ title: As JSON
 weight: 2
 ---
 
-When using `JsonFileStore`, the latest check results are written to a JSON file.
+When using the `JsonFileStore` result store the latest check results will be written to a JSON file.
 
 ```rust
 use spatie_health::{Health, stores::JsonFileStore};
@@ -14,17 +14,16 @@ health.stores.push(Box::new(JsonFileStore("health.json".into())));
 
 Use `DiskStore` to write to a configured filesystem disk instead.
 
-```rust,no_run
-use spatie_health::{contracts::Disk, stores::DiskStore};
+```rust
+use spatie_health::{Health, stores::DiskStore};
 
-fn store(disk: Box<dyn Disk>) -> DiskStore {
-    DiskStore { disk, path: "health.json".into() }
-}
+let mut health = Health::new();
+health.stores.push(Box::new(DiskStore { disk, path: "health.json".into() }));
 ```
 
-An external disk lets you read the latest results even if your application goes down. External monitoring should also check whether `finishedAt` is still being updated.
+You can use any of the disks you configured in your application. Using an external disk, like S3, has the benefit that, should your application go down, you can still see the latest results via an S3 URL. In case your app is fully down, external services monitoring your health file should notice that the `finishedAt` key in the contents will not be updated anymore.
 
-You can parse this file to get detailed information about the checks. The JSON contains two top-level properties:
+You can parse this file to get detailed information of how the checks have run. This can be used as the basis for a dashboard, or you could let an external service monitor the contents of this file. The JSON contains two top level properties:
 
 - `finishedAt`: the Unix timestamp when the checks finished running
 - `checkResults`: the results of all checks

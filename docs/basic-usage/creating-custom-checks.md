@@ -23,44 +23,126 @@ impl Check for YourCustomCheck {
 
 ## Creating results
 
-The `run` method returns `Result<CheckResult>`. Use `CheckResult` to report a failure, send a notification and add meta information. Return an error if the check could not complete.
+The `run` method should always return a `Result<CheckResult>`. Using this object you can instruct the package to report a failure, to send a notification, and add meta information. Return an error if the check could not complete.
 
 ### Setting a status and sending notifications
 
-A result has a status to signify a check is ok, produces a warning, or has failed.
+The `CheckResult` object has a `status` to signify a check is ok, produces a warning, or has failed.
+
+You can use these methods to set the `status` of a result:
 
 ```rust
 use spatie_health::CheckResult;
 
-let healthy = CheckResult::make().ok("");
-let warning = CheckResult::make().warning("The disk is getting full");
-let failed = CheckResult::make().failed("The disk is almost full");
+let mut result = CheckResult::make();
+
+result = result.ok("");
+result = result.warning("");
+result = result.failed("");
 ```
 
-Call `ok` when everything your check verifies is ok. Call `failed` if something is wrong. Use `warning` when the check did pass, but might fail soon.
+You should call `ok` when everything your check verifies is ok. You should call `failed` if you detected that there was something wrong. The `warning` should be used when the check did pass, but might fail soon.
 
-When you pass a nonempty message and return that result, the package can send a notification through your configured channels.
+When you pass a nonempty string to any of these methods and return that result, then the package can send a notification through your configured channels.
+
+Here's an example check that will check for used disk space. When used disk space is above 70%, a warning notification will be sent, when above 90% an error notification will be sent.
+
+```rust
+use spatie_health::{Check, CheckResult, Context, Result};
+
+struct UsedDiskSpaceCheck;
+
+impl Check for UsedDiskSpaceCheck {
+    fn default_name(&self) -> &'static str { "UsedDiskSpace" }
+
+    fn run(&self, _ctx: &Context<'_>) -> Result<CheckResult> {
+        let used_disk_space_percentage = self.get_disk_usage_percentage()?;
+
+        let result = CheckResult::make();
+
+        if used_disk_space_percentage > 90 {
+            return Ok(result.failed(format!("The disk is almost full ({used_disk_space_percentage} % used)")));
+        }
+
+        if used_disk_space_percentage > 70 {
+            return Ok(result.warning(format!("The disk getting full ({used_disk_space_percentage}% used)")));
+        }
+
+        Ok(result.ok(""))
+    }
+}
+
+impl UsedDiskSpaceCheck {
+    fn get_disk_usage_percentage(&self) -> Result<u64> {
+        let total = fs2::total_space(".")?;
+        let available = fs2::available_space(".")?;
+        Ok((total - available) * 100 / total)
+    }
+}
+```
 
 ## Adding a short summary
 
-Optionally, you can add a short summary of what the check found using `short_summary`.
+Optionally, you can add a short summary of what the check found, using the `short_summary` method.
 
 ```rust
-use spatie_health::CheckResult;
+use spatie_health::{Check, CheckResult, Context, Result};
 
-let result = CheckResult::make().short_summary("75% used");
+struct UsedDiskSpaceCheck;
+
+impl Check for UsedDiskSpaceCheck {
+    fn default_name(&self) -> &'static str { "UsedDiskSpace" }
+
+    fn run(&self, _ctx: &Context<'_>) -> Result<CheckResult> {
+        let used_disk_space_percentage = self.get_disk_usage_percentage()?;
+
+        let result = CheckResult::make();
+        let result = result.short_summary(format!("{used_disk_space_percentage}%"));
+
+        Ok(result)
+    }
+}
+
+impl UsedDiskSpaceCheck {
+    fn get_disk_usage_percentage(&self) -> Result<u64> {
+        let total = fs2::total_space(".")?;
+        let available = fs2::available_space(".")?;
+        Ok((total - available) * 100 / total)
+    }
+}
 ```
 
-This summary will be written in [a result store](../storing-results/general.md) and can be displayed on the dashboard.
+This short summary will be written in [a result store](../storing-results/general.md). The summary can be used when displaying all the results on a dashboard.
 
 ## Adding meta information
 
-You can add meta information to a result. It will be written in [a result store](../storing-results/general.md), so external services like Oh Dear can display it or you can keep a history in your own database.
+You can add meta information to a result. This meta information will be written in [a result store](../storing-results/general.md). By adding meta information, external services like Oh Dear can display it in their notification, or you can keep a history of this meta information in your own database.
 
-Call `meta` with a JSON value.
+Meta information can be added to a check result by calling `meta` and passing it a JSON value.
 
 ```rust
-use spatie_health::CheckResult;
+use spatie_health::{Check, CheckResult, Context, Result};
 
-let result = CheckResult::make().meta(serde_json::json!({"used_disk_space": 75}));
+struct UsedDiskSpaceCheck;
+
+impl Check for UsedDiskSpaceCheck {
+    fn default_name(&self) -> &'static str { "UsedDiskSpace" }
+
+    fn run(&self, _ctx: &Context<'_>) -> Result<CheckResult> {
+        let used_disk_space_percentage = self.get_disk_usage_percentage()?;
+
+        let result = CheckResult::make();
+        let result = result.meta(serde_json::json!({"used_disk_space": used_disk_space_percentage}));
+
+        Ok(result)
+    }
+}
+
+impl UsedDiskSpaceCheck {
+    fn get_disk_usage_percentage(&self) -> Result<u64> {
+        let total = fs2::total_space(".")?;
+        let available = fs2::available_space(".")?;
+        Ok((total - available) * 100 / total)
+    }
+}
 ```

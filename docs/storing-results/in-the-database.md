@@ -3,16 +3,20 @@ title: In the database
 weight: 3
 ---
 
-When using `DatabaseStore`, check results are written to the database. This lets you keep a history of your results. If your database is down, no results can be written.
+When using the `DatabaseStore` result store the latest check results will be written to the database. The advantage of storing results in the database is that you can build up the history of your results. The downside is that, if your database is down, no results can be written.
 
-```rust,no_run
+You can configure the store like this:
+
+```rust
 use std::time::Duration;
-use spatie_health::{Health, contracts::database::Database, stores::DatabaseStore};
+use spatie_health::{Health, stores::DatabaseStore};
+use spatie_laravel_standin::database::SqliteDatabase;
 
-fn configure(health: &mut Health, database: Box<dyn Database>) -> spatie_health::Result<()> {
-    health.stores.push(Box::new(DatabaseStore::new(database, Duration::from_secs(5 * 86400))?));
-    Ok(())
-}
+let mut health = Health::new();
+health.stores.push(Box::new(DatabaseStore::new(
+    Box::new(SqliteDatabase::memory()?),
+    Duration::from_secs(5 * 86400),
+)?));
 ```
 
 Results are written to the `health_history` table. Call `history(from, to, offset, limit)` to query runs between inclusive Unix timestamps, oldest first.

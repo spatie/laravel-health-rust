@@ -10,7 +10,9 @@ for page in pages + [root / "README.md", root / "PARITY.md"]:
     if page in pages:
         assert re.match(r"---\ntitle: .+\n(?:weight: \d+\n)?---\n", text), page
     assert len(re.findall(r"^```", text, re.M)) % 2 == 0, page
-    assert not re.search(r"^```(?:php|rust,ignore)", text, re.M), page
+    assert not re.search(r"^```(?:php|rust,)", text, re.M), page
+    for example in re.findall(r"^```rust\n(.*?)^```", text, re.M | re.S):
+        assert not re.search(r"^(?:#(?: |$)|fn )", example, re.M), page
     for link in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", text):
         if ":" not in link and not link.startswith("#"):
             assert (page.parent / link).exists(), (page, link)

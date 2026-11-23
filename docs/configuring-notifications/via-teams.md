@@ -11,20 +11,19 @@ Set the trigger's authentication type to **Anyone**. This channel sends requests
 
 Next, add a Teams webhook channel to your notifications.
 
-```rust,no_run
+```rust
 use spatie_health::{Health, notifications::{WebhookChannel, WebhookKind}};
 
 let mut health = Health::new();
 health.notifications.channels.push(Box::new(WebhookChannel {
     kind: WebhookKind::Teams,
-    url: std::env::var("HEALTH_TEAMS_WEBHOOK_URL")?,
+    url: std::env::var("HEALTH_TEAMS_WEBHOOK_URL").unwrap_or_default(),
     client: reqwest::blocking::Client::new(),
 }));
-# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 Set `HEALTH_TEAMS_WEBHOOK_URL` to the URL you copied.
 
-The notification is posted as an [Adaptive Card](https://adaptivecards.io). It lists every selected check with its status and message.
+The notification is posted as an [Adaptive Card](https://adaptivecards.io). It lists every check that failed or gave a warning, with its status and message.
 
 Legacy Office 365 connector ("Incoming Webhook") URLs are deprecated by Microsoft and are not supported.

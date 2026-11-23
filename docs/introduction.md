@@ -16,11 +16,10 @@ check.error_threshold = 90;
 
 let mut health = Health::new();
 health.checks([check.registered()])?;
-# Ok::<(), spatie_health::Error>(())
 ```
 
-When the used disk space is over 70%, a warning notification will be sent. If it's above 90%, you'll get an error notification. You can configure notifications via mail, Slack and Microsoft Teams.
+When the used disk space is over 70%, then a notification with a warning will be sent. If it's above 90%, you'll get an error notification. Out of the box, the package can notify you via mail, Slack and Microsoft Teams.
 
-You'll find a [list of available checks](available-checks/overview.md) here. Need a custom check? You [can create your own check](basic-usage/creating-custom-checks.md).
+You'll find a [list of available checks](available-checks/overview.md) here. Need a custom check? No problem, you [can create your own check](basic-usage/creating-custom-checks.md) in no time.
 
-The package can also display [an overview](viewing-results/on-a-webpage.md) of all health check results.
+The package can also display [a beautiful overview](viewing-results/on-a-webpage.md) of all health check results.

@@ -3,27 +3,32 @@ title: Schedule
 weight: 19
 ---
 
-This check makes sure the schedule is running. If it detects that the schedule is not run every minute, it will fail.
+This check will make sure the schedule is running. If the check detects that the schedule is not run every minute, it will fail.
 
 This check relies on cache.
 
 ## Usage
 
-First, register `ScheduleCheck`.
+First, you must register the `ScheduleCheck`.
 
 ```rust
 use spatie_health::{Check, Health, checks::ScheduleCheck};
 
 let mut health = Health::new();
 health.checks([ScheduleCheck::new().registered()])?;
-# Ok::<(), spatie_health::Error>(())
 ```
 
-Next, schedule `health:schedule-check-heartbeat` to run every minute.
+Next, you must schedule `health:schedule-check-heartbeat` to run every minute. We recommend putting this command as the very last command in your schedule.
 
 ### Scheduling the heartbeat
 
 `integration::register_schedule` registers this command alongside the health runner and queue heartbeat. Your scheduler must execute the registered commands.
+
+```rust
+use spatie_health::integration::register_schedule;
+
+register_schedule(&mut scheduler)?;
+```
 
 ### Running the scheduler
 
@@ -35,9 +40,9 @@ Use the same shared cache adapter in the heartbeat command and check runner cont
 
 ### Customizing the maximum heart beat age
 
-The heartbeat command writes the current timestamp to cache. `ScheduleCheck` verifies that the timestamp is not over a minute old.
+The `health:schedule-check-heartbeat` command will write the current timestamp into the cache. The `ScheduleCheck` will verify that that timestamp is not over a minute old.
 
-If you get too many false positives, increase `heartbeat_max_age`.
+Should you get too many false positives, you can change the max age of the timestamp by setting `heartbeat_max_age`.
 
 ```rust
 use spatie_health::checks::ScheduleCheck;
@@ -52,13 +57,21 @@ This check monitors the scheduler as a whole. To monitor an individual task, rec
 
 ## Ping Configuration
 
-You can ping a URL when the scheduler is running successfully. This is useful for external monitoring services like Oh Dear, Pingdom and Envoyer heartbeats.
+The check can be configured to ping a URL when the scheduler is running successfully. This is useful for external monitoring services like Oh Dear, Pingdom, Envoyer heartbeats etc.
 
-The URL is only pinged if the check passes. Ping delivery does not change the scheduler's health status.
+If a URL is configured, it will automatically be pinged each time the health checks run at the frequency you've configured. The URL will only be pinged if the check passes.
+
+The ping is independent of the check's status, so the check may pass but the ping may fail (e.g. the ping URL is malformed or unreachable).
 
 ### Simple Setup
 
-Read the heartbeat URL from your environment when configuring the check.
+The easiest way to set up pinging is through your `.env` file:
+
+```env
+SCHEDULE_HEARTBEAT_URL=https://your-monitoring-service.com/ping/abc123
+```
+
+Read the URL when configuring the check:
 
 ```rust
 use spatie_health::checks::ScheduleCheck;
@@ -69,14 +82,17 @@ check.heartbeat_url = std::env::var("SCHEDULE_HEARTBEAT_URL").ok();
 
 ### Advanced Configuration
 
-You can set the timeout and total number of attempts. The defaults are 3 seconds and 1 attempt.
+For more control, you can set the timeout and retry times in your check registration. The defaults are 3 seconds and 1 attempt.
 
 ```rust
-use spatie_health::checks::ScheduleCheck;
+use spatie_health::{Check, Health, checks::ScheduleCheck};
 
 let mut check = ScheduleCheck::new();
 check.ping_timeout = std::time::Duration::from_secs(5);
 check.ping_retry_times = 3;
+
+let mut health = Health::new();
+health.checks([check.registered()])?;
 ```
 
 Read `heartbeat_delivered` in the result metadata to see whether delivery succeeded.

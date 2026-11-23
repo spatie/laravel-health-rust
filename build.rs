@@ -13,18 +13,56 @@ fn guides(path: &Path, files: &mut Vec<std::path::PathBuf>) {
 
 fn main() {
     println!("cargo:rerun-if-changed=docs");
+    println!("cargo:rerun-if-changed=README.md");
+    println!("cargo:rerun-if-changed=tests/support/docs.rs");
     let mut files = vec![];
     if Path::new("docs").exists() {
         guides(Path::new("docs"), &mut files);
     }
     files.sort();
+    files.push("README.md".into());
     let mut source = String::new();
     for (index, path) in files.iter().enumerate() {
-        let absolute = path.canonicalize().expect("documentation path");
-        source.push_str(&format!(
-            "#[doc = include_str!({:?})] mod guide_{index} {{}}\n",
-            absolute
-        ));
+        let markdown = fs::read_to_string(path).expect("read documentation");
+        let mut executable = String::new();
+        let mut rust = false;
+        let mut snippet = String::new();
+        for line in markdown.lines() {
+            if line == "```rust" {
+                rust = true;
+                snippet.clear();
+                executable.push_str("```rust\n");
+                for setup in include_str!("tests/support/docs.rs").lines() {
+                    executable.push_str(&format!("# {setup}\n"));
+                }
+                executable.push_str("# fn main() -> Result<(), Box<dyn std::error::Error>> {\n");
+                for setup in DOC_SETUP.lines() {
+                    executable.push_str(&format!("# {setup}\n"));
+                }
+                if path == Path::new("docs/basic-usage/testing.md") {
+                    for setup in DOC_TESTING.lines() {
+                        executable.push_str(&format!("# {setup}\n"));
+                    }
+                }
+            } else {
+                if rust && line == "```" {
+                    for check in ["YourCustomCheck", "UsedDiskSpaceCheck"] {
+                        if snippet.contains(&format!("impl Check for {check}")) {
+                            executable.push_str(&format!("# {check}.run(&context)?;\n"));
+                        }
+                    }
+                    executable.push_str("# Ok(())\n# }\n");
+                    rust = false;
+                }
+                if rust {
+                    snippet.push_str(line);
+                    snippet.push('\n');
+                }
+                executable.push_str(line);
+                executable.push('\n');
+            }
+        }
+        source.push_str(&format!("#[doc = {executable:?}] mod guide_{index} {{}}\n",));
     }
     fs::write(
         Path::new(&env::var("OUT_DIR").expect("OUT_DIR")).join("guides.rs"),
@@ -32,3 +70,48 @@ fn main() {
     )
     .expect("write doctest modules");
 }
+
+const DOC_SETUP: &str = r#"
+let database = std::sync::Arc::new(DocServices);
+let redis = std::sync::Arc::new(DocServices);
+let supervisor = std::sync::Arc::new(DocServices);
+let broadcaster = std::sync::Arc::new(DocServices);
+let backups = std::sync::Arc::new(DocServices);
+let mailer = std::sync::Arc::new(DocServices);
+let some_heavy_service = DocServices;
+let cache = std::sync::Arc::new(spatie_laravel_standin::adapters::MemoryCache::default());
+let disk = Box::new(spatie_laravel_standin::adapters::MemoryDisk::default());
+let config = spatie_laravel_standin::JsonConfig::default();
+let context = spatie_health::Context {
+    config: &config,
+    cache: cache.as_ref(),
+    clock: &spatie_health::integration::SystemClock,
+};
+let request = spatie_health::web::Request::default();
+let job = spatie_laravel_contracts::Job {
+    name: "health.heartbeat".into(),
+    payload: serde_json::json!({"cache_key": "health:queue:default"}),
+};
+let mut scheduler = spatie_laravel_standin::adapters::LocalScheduler::default();
+let mut health = spatie_health::Health::new();
+let flare_api_token = "example-token";
+let flare_project_id = 123;
+"#;
+
+const DOC_TESTING: &str = r#"
+use spatie_health::Check as _;
+health.stores.push(Box::<spatie_health::stores::InMemoryStore>::default());
+health.checks([
+    spatie_health::checks::DatabaseCheck::new(database.clone()).registered(),
+    spatie_health::checks::DatabaseCheck::new(database.clone()).registered().name("Users DB"),
+    spatie_health::checks::DatabaseCheck::new(database.clone()).registered().name("Other DB"),
+])?;
+health.run(&context, spatie_health::RunOptions::default())?;
+assert_eq!(spatie_health::web::handle(
+    spatie_health::web::Endpoint::Simple,
+    &request,
+    &spatie_health::web::EndpointOptions::default(),
+    &mut health,
+    &context,
+)?.status, 200);
+"#;

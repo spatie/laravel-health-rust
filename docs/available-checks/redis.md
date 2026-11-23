@@ -3,29 +3,26 @@ title: Redis
 weight: 17
 ---
 
-This check makes sure Redis is running. By default, it checks the `default` connection.
+This check will make sure Redis is running. By default, this check will make sure the `default` connection is working.
 
 ## Usage
 
-Supply a `RedisDiagnostics` adapter. Enable `service-clients` to use `adapters::RedisClient`.
+Here's how you can register the check.
 
-```rust,no_run
-use spatie_health::{Check, Health, checks::{RedisCheck, RedisDiagnostics}};
+```rust
+use spatie_health::{Check, Health, checks::RedisCheck};
 
-fn register(health: &mut Health, redis: std::sync::Arc<dyn RedisDiagnostics>) -> spatie_health::Result<()> {
-    health.checks([RedisCheck::new(redis).registered()])?;
-    Ok(())
-}
+let mut health = Health::new();
+health.checks([RedisCheck::new(redis).registered()])?;
 ```
 
 ### Customizing the thresholds
 
-To customize the monitored Redis connection, set `connection_name`.
+To customize the monitored Redis connection name, set `connection_name`.
 
-```rust,no_run
-# use spatie_health::checks::{RedisCheck, RedisDiagnostics};
-# fn example(redis: std::sync::Arc<dyn RedisDiagnostics>) {
+```rust
+use spatie_health::checks::RedisCheck;
+
 let mut check = RedisCheck::new(redis);
 check.connection_name = "other-redis-connection-name".into();
-# }
 ```

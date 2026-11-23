@@ -3,7 +3,7 @@ title: Meilisearch
 weight: 14
 ---
 
-This check verifies that Meilisearch is running. It calls Meilisearch's [built-in health endpoint](https://www.meilisearch.com/docs/reference/api/health) and checks its status.
+This check will verify if Meilisearch is running. It will call Meilisearch's [built-in health endpoint](https://www.meilisearch.com/docs/reference/api/health) and verify that its status returns `available`.
 
 ## Usage
 
@@ -14,38 +14,50 @@ use spatie_health::{Check, Health, checks::MeilisearchCheck};
 
 let mut health = Health::new();
 health.checks([MeilisearchCheck::new().registered()])?;
-# Ok::<(), spatie_health::Error>(())
 ```
 
 ### Customizing the endpoint
 
-By default, the check requests `http://127.0.0.1:7700/health`. Set `url` to change that endpoint.
+By default, the check will try to get a response from `http://127.0.0.1:7700/health`.
+
+You can set `url` to change that URL.
 
 ```rust
-use spatie_health::checks::MeilisearchCheck;
+use spatie_health::{Check, Health, checks::MeilisearchCheck};
 
 let mut check = MeilisearchCheck::new();
 check.url = "https://your-custom-url:1234/custom-endpoint".into();
+
+let mut health = Health::new();
+health.checks([check.registered()])?;
 ```
 
 ### Customizing the timeout
 
-By default, the check has a timeout of 1 second. Set `timeout` to change how long the HTTP request can run before it fails.
+By default, the check has a timeout of 1 second.
+
+You can set `timeout` to set the maximum duration the HTTP request should run for before it fails.
 
 ```rust
-use spatie_health::checks::MeilisearchCheck;
+use spatie_health::{Check, Health, checks::MeilisearchCheck};
 
 let mut check = MeilisearchCheck::new();
 check.timeout = std::time::Duration::from_secs(2);
+
+let mut health = Health::new();
+health.checks([check.registered()])?;
 ```
 
 ### Adding an authorization header
 
-Set `token` to add a bearer authorization header to the request.
+You can set `token` to add an authorization header to the request.
 
 ```rust
-use spatie_health::checks::MeilisearchCheck;
+use spatie_health::{Check, Health, checks::MeilisearchCheck};
 
 let mut check = MeilisearchCheck::new();
-check.token = Some("example-token".into());
+check.token = Some("auth-token".into());
+
+let mut health = Health::new();
+health.checks([check.registered()])?;
 ```

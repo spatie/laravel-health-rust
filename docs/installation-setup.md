@@ -16,6 +16,8 @@ Enable `service-clients` to use the supplied SQL, Redis, SMTP or Reverb clients.
 
 You can configure checks, result stores and notifications on your `Health` instance.
 
+Examples use your application's adapters: `database`, `redis`, `supervisor`, `broadcaster`, `backups` and `mailer`. Supply the adapter for the service you want to check. See [PARITY.md](../PARITY.md) for integration details.
+
 ```rust
 use spatie_health::{Check, Health, checks::UsedDiskSpaceCheck, stores::JsonFileStore};
 
@@ -23,7 +25,6 @@ let mut health = Health::new();
 health.checks([UsedDiskSpaceCheck::new().registered()])?;
 health.stores.push(Box::new(JsonFileStore("health.json".into())));
 health.notifications.enabled = true;
-# Ok::<(), spatie_health::Error>(())
 ```
 
 Register `HealthServiceProvider` to make the health commands available in your application. The [complete example](../examples/framework.rs) shows how to supply your checks, cache and clock.
@@ -38,13 +39,10 @@ No database setup is necessary when using `JsonFileStore`.
 
 If you want to let your application send notifications when something is wrong, schedule `health:check` to run every minute.
 
-```rust,no_run
-use spatie_health::{contracts::scheduling::Scheduler, integration::register_schedule};
+```rust
+use spatie_health::integration::register_schedule;
 
-fn schedule(scheduler: &mut dyn Scheduler) -> spatie_health::Result<()> {
-    register_schedule(scheduler)?;
-    Ok(())
-}
+register_schedule(&mut scheduler)?;
 ```
 
 Your scheduler must execute the registered commands. Call `tick_schedule` once per minute when using the local scheduler.

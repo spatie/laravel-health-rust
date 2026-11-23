@@ -13,7 +13,6 @@ check.error_threshold = 90;
 
 let mut health = Health::new();
 health.checks([check.registered()])?;
-# Ok::<(), spatie_health::Error>(())
 ```
 
 When used disk space is over 70%, a warning notification can be sent. Above 90%, you'll get an error notification. Configure notifications via mail, Slack or Microsoft Teams, or let Oh Dear monitor your results.

@@ -31,4 +31,4 @@ These checks are available:
 
 ## Third party checks
 
-If you have created [a custom check](../basic-usage/creating-custom-checks.md), consider packaging it so others can use it too. Implement the `Check` trait and let applications register it alongside the built-in checks.
+If you have created [a custom check](../basic-usage/creating-custom-checks.md), consider packaging it up so others can make use of it too. Implement the `Check` trait and let applications register it alongside the built-in checks.

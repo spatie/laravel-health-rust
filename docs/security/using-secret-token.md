@@ -3,11 +3,13 @@ title: Using Secret Token
 weight: 1
 ---
 
-To protect an endpoint from unwanted access, require a secret token in each request.
+If you want a simple way to protect an endpoint from unwanted access over the internet, you can use the Secret Token feature. This allows you to restrict access by requiring a predefined token to be included in requests, ensuring that only authorized clients can interact with the endpoint.
 
 ## Usage
 
-Define the secret token in your environment:
+Here's how you can use Secret Token to protect an endpoint:
+
+Define secret token in your `.env` file:
 
 ```env
 HEALTH_SECRET_TOKEN=your-secret-token
@@ -15,17 +17,17 @@ HEALTH_SECRET_TOKEN=your-secret-token
 
 Set `secret_token` in the options passed to `web::handle`:
 
-```rust,no_run
-use spatie_health::web::EndpointOptions;
+```rust
+use spatie_health::web::{self, Endpoint, EndpointOptions};
 
 let options = EndpointOptions {
-    secret_token: Some(std::env::var("HEALTH_SECRET_TOKEN")?),
+    secret_token: Some(std::env::var("HEALTH_SECRET_TOKEN").unwrap_or_default()),
     ..EndpointOptions::default()
 };
-# Ok::<(), Box<dyn std::error::Error>>(())
+let response = web::handle(Endpoint::Json, &request, &options, &mut health, &context)?;
 ```
 
-Add `X-Secret-Token` to the request headers:
+Add `X-Secret-Token` in the request header:
 
 ```text
 X-Secret-Token: your-secret-token
@@ -33,4 +35,4 @@ X-Secret-Token: your-secret-token
 
 ## Warning
 
-A secret token is a simple way to protect an endpoint. Use HTTPS and consider your application's authentication middleware if you need more control over who can read the results.
+Secret Token is a simple way to protect an endpoint from unwanted access over the internet. However, it is not a foolproof security measure. If you need a more secure solution, consider using a more advanced authentication method. Always use HTTPS.

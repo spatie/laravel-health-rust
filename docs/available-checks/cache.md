@@ -3,7 +3,7 @@ title: Application Cache
 weight: 3
 ---
 
-This check makes sure the application can connect to your cache system and read and write cache keys.
+This check makes sure the application can connect to your cache system and read/write to the cache keys. It checks the cache adapter supplied in your application's `Context`.
 
 ## Usage
 
@@ -14,7 +14,6 @@ use spatie_health::{Check, Health, checks::CacheCheck};
 
 let mut health = Health::new();
 health.checks([CacheCheck::new().registered()])?;
-# Ok::<(), spatie_health::Error>(())
 ```
 
 ### Specifying the cache driver
