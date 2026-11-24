@@ -6,6 +6,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
+authors = ["Spatie <info@spatie.be>"]
+repository = "https://github.com/spatie/laravel-health-rust"
+documentation = "https://github.com/spatie/laravel-health-rust/tree/main/docs"
+readme = "README.md"
+keywords = ["spatie", "health", "monitoring"]
+categories = ["development-tools"]
 
 [workspace]
 members = [".", "framework/crates/contracts", "framework/crates/standin"]
@@ -63,3 +69,7 @@ spatie-laravel-standin = { path = "framework/crates/standin" }
 
 [lints]
 workspace = true
+
+[profile.release]
+lto = "thin"
+strip = true

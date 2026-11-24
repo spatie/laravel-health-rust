@@ -1,6 +1,30 @@
 # Monitor the health of your application
 
+[![Tests](https://img.shields.io/github/actions/workflow/status/spatie/laravel-health-rust/ci.yml?branch=main&style=flat-square)](https://github.com/spatie/laravel-health-rust/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE.md)
+
 Using this package you can monitor the health of your application by registering one of [the available checks](docs/available-checks/overview.md).
+
+## Support us
+
+[<img src="https://spatie.be/github-ad-image/spatie-health.jpg" alt="Support Spatie's open source work" width="419px" />](https://spatie.be/github-ad-click/spatie-health)
+
+We invest a lot of resources into creating [best in class open source packages](https://spatie.be/open-source). You can support us by [buying one of our paid products](https://spatie.be/open-source/support-us).
+
+We highly appreciate you sending us a postcard from your hometown, mentioning which of our package(s) you are using. You'll find our address on [our contact page](https://spatie.be/about-us). We publish all received postcards on [our virtual postcard wall](https://spatie.be/open-source/postcards).
+
+## Installation
+
+Requires Rust 1.89 or newer, edition 2024, and a C compiler for bundled SQLite. This private package is not published on crates.io. Use a local path dependency:
+
+```toml
+[dependencies]
+spatie-health = { path = "../laravel-health-rust" }
+```
+
+The repository includes its framework contracts and development runtime in `framework/`.
+
+## Usage
 
 Here's an example where we'll monitor used disk space.
 
@@ -19,15 +43,9 @@ When used disk space is over 70%, a warning notification can be sent. Above 90%,
 
 The package can also display [an overview](docs/viewing-results/on-a-webpage.md) of all health check results.
 
-## Documentation
-
 Start with [installation & setup](docs/installation-setup.md), [register your first check](docs/basic-usage/registering-your-first-check.md), or [create a custom check](docs/basic-usage/creating-custom-checks.md).
 
 See [PARITY.md](PARITY.md) for behavior and integration differences from the PHP package.
-
-## Requirements
-
-Rust 1.89 or newer, edition 2024. The bundled SQLite database needs a C compiler.
 
 ## Testing
 
@@ -38,6 +56,21 @@ Run `cargo audit --file Cargo.lock` to check dependencies for known vulnerabilit
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for recent changes.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/).
+
+Using an AI coding agent? Load Apollo's [rust-best-practices skill](https://github.com/apollographql/skills/tree/main/skills/rust-best-practices) when writing or reviewing code in this package.
+
+## Security Vulnerabilities
+
+Report vulnerabilities privately using the instructions in [SECURITY.md](SECURITY.md).
+
+## Credits
+
+- [Freek Van der Herten](https://github.com/freekmurze)
+- [All contributors](https://github.com/spatie/laravel-health-rust/graphs/contributors)
 
 ## License
 

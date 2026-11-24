@@ -8,7 +8,10 @@ pages = sorted((root / "docs").rglob("*.md"))
 for page in pages + [root / "README.md", root / "PARITY.md"]:
     text = page.read_text(encoding="utf-8")
     if page in pages:
-        assert re.match(r"---\ntitle: .+\n(?:weight: \d+\n)?---\n", text), page
+        if page == root / "docs/_index.md":
+            assert re.match(r"---\ntitle: v1\nslogan: .+\ngithubUrl: https://github.com/spatie/laravel-health-rust\nbranch: main\n---\n", text), page
+        else:
+            assert re.match(r"---\ntitle: .+\n(?:weight: \d+\n)?---\n", text), page
     assert len(re.findall(r"^```", text, re.M)) % 2 == 0, page
     assert not re.search(r"^```(?:php|rust,)", text, re.M), page
     for example in re.findall(r"^```rust\n(.*?)^```", text, re.M | re.S):
