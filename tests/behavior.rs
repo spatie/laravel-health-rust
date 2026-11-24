@@ -297,6 +297,20 @@ fn every_store_roundtrips_and_database_history_prunes_whole_runs() -> Result<()>
 }
 
 #[test]
+fn durable_cache_supports_a_lock_extension_without_overwriting_its_data() -> Result<()> {
+    let f = Fixture::new();
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("cache.lock");
+    let cache = FileCache::new(&path, f.clock.clone());
+    cache.put("key", json!("value"), Duration::from_secs(10))?;
+    assert_eq!(
+        FileCache::new(&path, f.clock).get("key")?,
+        Some(json!("value"))
+    );
+    Ok(())
+}
+
+#[test]
 fn durable_cache_expires_at_deadline_and_atomic_add_has_one_winner() -> Result<()> {
     let f = Fixture::new();
     let dir = tempfile::tempdir()?;
@@ -480,6 +494,47 @@ impl Queue for SharedQueue {
     fn pop(&mut self, name: &str) -> contracts::Result<Option<Job>> {
         self.0.lock().unwrap().pop(name)
     }
+}
+
+#[test]
+fn fresh_list_uses_unstored_results_and_keeps_the_previous_snapshot() -> Result<()> {
+    let f = Fixture::new();
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("results.json");
+    JsonFileStore(path.clone()).save(&snapshot(Status::Ok, 100))?;
+    let stored_path = path.clone();
+    let provider = HealthServiceProvider {
+        factory: Arc::new(move |_| {
+            let mut health = Health::new();
+            health.checks([EnvironmentCheck::new()
+                .expect_environment("staging")
+                .registered()])?;
+            health
+                .stores
+                .push(Box::new(JsonFileStore(stored_path.clone())));
+            Ok(health)
+        }),
+        cache: f.cache.clone(),
+        clock: f.clock.clone(),
+        queue: None,
+    };
+    let mut app = Application::boot(f.config, &[&provider])?;
+    let output = app.run(
+        "health:list",
+        &[
+            "--fresh".into(),
+            "--do-not-store-results".into(),
+            "--no-notification".into(),
+            "--fail-command-on-failing-check".into(),
+        ],
+    )?;
+    assert_eq!(output.exit_code, 1);
+    assert!(output.stdout.contains("Environment\tfailed"));
+    assert_eq!(
+        JsonFileStore(path).latest()?,
+        Some(snapshot(Status::Ok, 100))
+    );
+    Ok(())
 }
 
 #[test]

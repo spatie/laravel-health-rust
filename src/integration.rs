@@ -124,10 +124,16 @@ impl HealthCommand {
                         }
                     }
                 }
-                if fresh {
-                    health.run(&ctx, options)?;
-                }
-                if let Some(snapshot) = health.latest()? {
+                let snapshot = if fresh {
+                    health.run(&ctx, options)?
+                } else {
+                    None
+                };
+                let snapshot = match snapshot {
+                    Some(snapshot) => Some(snapshot),
+                    None => health.latest()?,
+                };
+                if let Some(snapshot) = snapshot {
                     output.exit_code = u8::from(
                         options.fail_command_on_failing_check && snapshot.command_failed(),
                     );

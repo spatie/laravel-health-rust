@@ -222,12 +222,14 @@ impl FileCache {
                 .filter(|p| !p.as_os_str().is_empty())
                 .unwrap_or(Path::new("."));
             fs::create_dir_all(parent)?;
+            let mut lock_path = self.path.as_os_str().to_os_string();
+            lock_path.push(".lock");
             let lock = fs::OpenOptions::new()
                 .create(true)
                 .truncate(false)
                 .read(true)
                 .write(true)
-                .open(self.path.with_extension("lock"))?;
+                .open(lock_path)?;
             fs2::FileExt::lock_exclusive(&lock)?;
             let mut entries: std::collections::BTreeMap<String, Entry> = match fs::read(&self.path)
             {

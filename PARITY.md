@@ -55,6 +55,8 @@ separate companion packages, not additional checks in this package. Those compan
   Snapshot field names and the five status values are compatible. No PHP object deserialization is attempted.
 - Cache result storage requires an explicit TTL; the framework cache API has no forever-write contract.
   The example durable file cache rewrites its small map under a file lock; use a shared backend for many hosts.
+  The lock appends `.lock` to the complete cache filename, so `cache.lock` can also be a data filename.
+  Stop older processes before upgrading: they used a lock path that replaced the filename extension.
 - The dashboard is server-rendered HTML/CSS, not Blade or Tailwind. It has light/dark themes, no JavaScript,
   and no dependency on a PHP view compiler. Custom styling can be applied by the host to `dashboard()` output.
 - Mail is plain text rather than a PHP Markdown mail view. Custom `NotificationChannel` implementations own
