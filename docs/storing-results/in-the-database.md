@@ -25,7 +25,7 @@ Results are written to the `health_history` table. Call `history(from, to, offse
 
 If you'd like to customize how results are stored, implement the `ResultStore` trait and add your store to `health.stores`.
 
-See [PARITY.md](../../PARITY.md) for database schema differences.
+See [PARITY.md](https://github.com/spatie/laravel-health-rust/blob/main/PARITY.md) for database schema differences.
 
 ## Pruning the results table
 

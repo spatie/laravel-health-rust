@@ -20,6 +20,8 @@ for page in pages + [root / "README.md", root / "PARITY.md"]:
         if ":" not in link and not link.startswith("#"):
             target = page.parent / link
             assert target.exists(), (page, link)
+            if page in pages:
+                assert target.resolve().is_relative_to(root / "docs"), (page, "Use a GitHub URL for repository files", link)
             if fragment:
                 assert f'id="{fragment}"' in target.read_text(encoding="utf-8"), (page, link, fragment)
 print(f"Validated {len(pages)} guide pages, fences and local links")

@@ -16,7 +16,7 @@ Enable `service-clients` to use the supplied SQL, Redis, SMTP or Reverb clients.
 
 You can configure checks, result stores and notifications on your `Health` instance.
 
-Examples use your application's adapters: `database`, `redis`, `supervisor`, `broadcaster`, `backups` and `mailer`. Supply the adapter for the service you want to check. See [PARITY.md](../PARITY.md) for integration details.
+Examples use your application's adapters: `database`, `redis`, `supervisor`, `broadcaster`, `backups` and `mailer`. Supply the adapter for the service you want to check. See [PARITY.md](https://github.com/spatie/laravel-health-rust/blob/main/PARITY.md) for integration details.
 
 ```rust
 use spatie_health::{Check, Health, checks::UsedDiskSpaceCheck, stores::JsonFileStore};
@@ -27,7 +27,7 @@ health.stores.push(Box::new(JsonFileStore("health.json".into())));
 health.notifications.enabled = true;
 ```
 
-Register `HealthServiceProvider` to make the health commands available in your application. The [complete example](../examples/framework.rs) shows how to supply your checks, cache and clock.
+Register `HealthServiceProvider` to make the health commands available in your application. The [complete example](https://github.com/spatie/laravel-health-rust/blob/main/examples/framework.rs) shows how to supply your checks, cache and clock.
 
 ## Migrating the database
 
