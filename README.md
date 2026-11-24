@@ -1,4 +1,4 @@
-# Monitor the health of your application
+# Check the health of your Laravel app
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/spatie/laravel-health-rust/ci.yml?branch=main&style=flat-square)](https://github.com/spatie/laravel-health-rust/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE.md)
