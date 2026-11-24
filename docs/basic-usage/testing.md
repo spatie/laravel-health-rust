@@ -28,7 +28,7 @@ Even if the database is available, the health endpoint will fail thanks to our f
 
 ## Advanced usage
 
-Fakes keep the original conditions and schedule. To run a fake unconditionally, register the check without a condition. See [PARITY.md](https://github.com/spatie/laravel-health-rust/blob/main/PARITY.md) for testing differences.
+Fakes keep the original conditions and schedule. To run a fake unconditionally, register the check without a condition.
 
 On rare occasions, you may have multiple instances of the same check, and wish to return different results for each. Pass their registered names to `fake`:
 

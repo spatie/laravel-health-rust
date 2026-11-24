@@ -89,4 +89,4 @@ In this example, the check will return a warning for the first 5 minutes of unre
 
 ### Customize the cache store
 
-The `fail_after` feature relies on cache to work. It will write a timestamp of the first failure into the cache that will be verified on subsequent checks. Supply a shared `Cache` adapter in the `Context` used by each runner. See [PARITY.md](https://github.com/spatie/laravel-health-rust/blob/main/PARITY.md) for cache-key configuration differences.
+The `fail_after` feature relies on cache to work. It writes a timestamp of the first failure into the cache and verifies it on subsequent checks. Supply a shared `Cache` adapter in the `Context` used by each runner. Use a separate context or health instance for each cache backend.

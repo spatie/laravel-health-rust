@@ -25,7 +25,7 @@ Results are written to the `health_history` table. Call `history(from, to, offse
 
 If you'd like to customize how results are stored, implement the `ResultStore` trait and add your store to `health.stores`.
 
-See [PARITY.md](https://github.com/spatie/laravel-health-rust/blob/main/PARITY.md) for database schema differences.
+The history schema stores whole runs. Importing an existing history table requires an explicit data migration; back up the table and verify representative results first. Run insertion and pruning share one transaction. Multiple configured stores do not share a distributed transaction.
 
 ## Pruning the results table
 

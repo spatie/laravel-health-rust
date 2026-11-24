@@ -25,4 +25,4 @@ The command fails when it finds a vulnerability. This is a build-time check, not
 
 ### Ignoring packages
 
-Review each advisory before configuring any exceptions in Cargo audit. See [PARITY.md](https://github.com/spatie/laravel-health-rust/blob/main/PARITY.md) for companion-package coverage.
+Review each advisory before configuring any exceptions in Cargo audit.
