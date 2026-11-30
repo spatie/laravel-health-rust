@@ -9,7 +9,7 @@ If one of the given tables is bigger than the specific maximum, the check will f
 
 ## Requirements
 
-Supply a `DatabaseDiagnostics` adapter. Enable `service-clients` to use `adapters::SqlDiagnostics`. The framework's SQLite `LaravelDatabase` probe cannot measure per-table sizes and returns an unsupported-operation error for this check.
+Supply `Arc::new(LaravelDatabase)` or your own `DatabaseDiagnostics` probe. Enable `service-clients` for native MySQL and PostgreSQL drivers. SQLite has no portable per-table measurement and returns an unsupported-operation error for this check.
 
 ## Usage
 

@@ -1,4 +1,4 @@
-//! Laravel integration. Blocking probes run inside `block_in_place` on a multithread runtime.
+//! Laravel providers, commands and native queue jobs. Probes run on blocking threads.
 use crate::{Context, Health, Result, RunOptions, Snapshot};
 use laravel::{
     cache::Repository,
@@ -12,6 +12,13 @@ use laravel::{
 use serde_json::Value;
 use spatie_package_tools::Package;
 use std::{future::Future, sync::Arc, time::Duration};
+
+/// Run synchronous probes without blocking the application's async runtime.
+pub async fn blocking<T: Send + 'static>(
+    operation: impl FnOnce() -> Result<T> + Send + 'static,
+) -> laravel::Result<T> {
+    Ok(laravel::task::spawn_blocking(operation).await??)
+}
 
 pub trait Clock: Send + Sync {
     fn now(&self) -> Duration;
@@ -45,6 +52,14 @@ impl Cache {
     pub fn wait<T>(&self, future: impl Future<Output = T>) -> T {
         self.runtime.block_on(self.context.clone().scope(future))
     }
+    pub fn store(&self, name: &str) -> Result<Self> {
+        let repository = self.wait(async { laravel::cache::manager().store(name) })?;
+        Ok(Self {
+            repository,
+            runtime: self.runtime.clone(),
+            context: self.context.clone(),
+        })
+    }
     pub fn get(&self, key: &str) -> Result<Option<Value>> {
         Ok(self.wait(self.repository.get(key))?)
     }
@@ -66,22 +81,27 @@ pub struct HealthFactory(pub Arc<dyn Fn() -> Result<Health> + Send + Sync>);
 /// Register endpoint defaults, the application-owned health factory and commands.
 pub fn service_provider(factory: HealthFactory) -> impl ServiceProvider {
     Package::new("health")
-        .config_defaults(crate::web::EndpointOptions::default())
+        .config(|config, env| {
+            config.set(crate::web::EndpointOptions::from_env(env));
+            config.set(crate::config::HealthConfig::from_env(env));
+        })
         .command::<CheckCommand>()
         .command::<ListCommand>()
         .command::<PauseCommand>()
         .command::<ResumeCommand>()
         .command::<QueueCommand>()
         .command::<ScheduleCommand>()
+        .migrations(laravel::db::migrations!("database/migrations"))
         .register(move |app| {
             app.instance(factory.clone());
+            app.instance(HeartbeatDispatcher::default());
         })
 }
 
 pub fn register_schedule(schedule: &mut Schedule) {
     for command in [
         "health:schedule-check-heartbeat",
-        "health:queue-check",
+        "health:queue-check-heartbeat",
         "health:check",
     ] {
         schedule.command(command).every_minute().blocking();
@@ -96,10 +116,6 @@ pub(crate) fn context<'a>(config: &'a Config, cache: &'a Cache) -> Context<'a> {
     }
 }
 
-pub(crate) async fn cache() -> laravel::Result<Cache> {
-    Ok(Cache::new(laravel::cache::manager().default_store()?)?)
-}
-
 /// Run completed, emitted through Laravel's event dispatcher after results are stored.
 #[derive(Clone)]
 pub struct HealthChecked(pub Snapshot);
@@ -108,15 +124,14 @@ pub async fn run(
     factory: &HealthFactory,
     options: RunOptions,
 ) -> laravel::Result<Option<Snapshot>> {
-    let cache = cache().await?;
-    let config = laravel::config();
-    let snapshot = tokio::task::block_in_place(|| {
+    let factory = factory.clone();
+    let snapshot = blocking(move || {
+        let cache = Cache::new(laravel::cache::manager().default_store()?)?;
+        let config = laravel::config();
         let mut health = (factory.0)()?;
         health.run(&context(&config, &cache), options)
-    })?;
-    if let Some(snapshot) = &snapshot {
-        laravel::event::dispatch(HealthChecked(snapshot.clone())).await?;
-    }
+    })
+    .await?;
     Ok(snapshot)
 }
 
@@ -207,7 +222,7 @@ impl ListCommand {
         };
         let snapshot = match fresh {
             Some(snapshot) => Some(snapshot),
-            None => tokio::task::block_in_place(|| (factory.0)()?.latest())?,
+            None => blocking(move || (factory.0)()?.latest()).await?,
         };
         let failed = self.fail_command_on_failing_check
             && snapshot.as_ref().is_some_and(Snapshot::command_failed);
@@ -247,24 +262,68 @@ impl ResumeCommand {
     }
 }
 
-#[derive(Queueable)]
+#[derive(Queueable, serde::Serialize, serde::Deserialize)]
 pub struct HeartbeatJob {
     pub cache_key: String,
+    #[serde(default)]
+    pub cache_store: Option<String>,
 }
 #[queue::job(name = "spatie.health.heartbeat")]
 impl HeartbeatJob {
     async fn handle(self) -> laravel::Result<()> {
-        laravel::cache::put(
-            &self.cache_key,
-            SystemClock.now().as_secs(),
-            Duration::from_secs(86400 * 365),
-        )
-        .await
+        self.record().await
+    }
+}
+
+impl HeartbeatJob {
+    /// Custom jobs can call this after applying their own queue options.
+    pub async fn record(self) -> laravel::Result<()> {
+        let manager = laravel::cache::manager();
+        let store = match &self.cache_store {
+            Some(name) => manager.store(name)?,
+            None => manager.default_store()?,
+        };
+        store
+            .put(
+                &self.cache_key,
+                SystemClock.now().as_secs(),
+                Duration::from_secs(86400 * 365),
+            )
+            .await
+    }
+}
+
+type DispatchHeartbeat = dyn Fn(HeartbeatJob, String) -> std::pin::Pin<Box<dyn Future<Output = laravel::Result<()>> + Send>>
+    + Send
+    + Sync;
+
+/// Override this container service to select a custom native job and dispatch options.
+#[derive(Clone)]
+pub struct HeartbeatDispatcher(Arc<DispatchHeartbeat>);
+
+impl HeartbeatDispatcher {
+    pub fn using<J: queue::Job + 'static>(
+        dispatch: impl Fn(HeartbeatJob) -> queue::PendingDispatch<J> + Send + Sync + 'static,
+    ) -> Self {
+        Self(Arc::new(move |heartbeat, queue| {
+            let pending = dispatch(heartbeat).on_queue(queue);
+            Box::pin(async move { pending.await.map(|_| ()) })
+        }))
+    }
+}
+
+impl Default for HeartbeatDispatcher {
+    fn default() -> Self {
+        Self::using(queue::dispatch)
     }
 }
 
 #[derive(clap::Parser)]
-#[command(name = "health:queue-check", about = "Dispatch heartbeat jobs")]
+#[command(
+    name = "health:queue-check-heartbeat",
+    alias = "health:queue-check",
+    about = "Dispatch heartbeat jobs"
+)]
 pub struct QueueCommand;
 #[laravel::console::command]
 impl QueueCommand {
@@ -272,12 +331,19 @@ impl QueueCommand {
         self,
         console: &mut Console,
         factory: Inject<HealthFactory>,
+        dispatcher: Inject<HeartbeatDispatcher>,
     ) -> laravel::Result<()> {
-        let keys = tokio::task::block_in_place(|| (factory.0)().map(|h| h.queue_heartbeat_keys()))?;
-        for (queue, cache_key) in keys {
-            queue::dispatch(HeartbeatJob { cache_key })
-                .on_queue(queue)
-                .await?;
+        let keys =
+            blocking(move || (factory.0)().map(|h| h.queue_heartbeats(&laravel::config()))).await?;
+        for (queue, cache_key, cache_store) in keys {
+            (dispatcher.0)(
+                HeartbeatJob {
+                    cache_key,
+                    cache_store,
+                },
+                queue,
+            )
+            .await?;
         }
         console.line("Queue heartbeat jobs dispatched");
         Ok(())
@@ -297,14 +363,13 @@ impl ScheduleCommand {
         console: &mut Console,
         factory: Inject<HealthFactory>,
     ) -> laravel::Result<()> {
-        let keys =
-            tokio::task::block_in_place(|| (factory.0)().map(|h| h.schedule_heartbeat_keys()))?;
-        for key in keys {
-            laravel::cache::put(
-                &key,
-                SystemClock.now().as_secs(),
-                Duration::from_secs(86400 * 365),
-            )
+        let keys = blocking(move || (factory.0)().map(|h| h.schedule_heartbeats())).await?;
+        for (cache_key, cache_store) in keys {
+            HeartbeatJob {
+                cache_key,
+                cache_store,
+            }
+            .record()
             .await?;
         }
         console.line("Schedule heartbeat recorded");

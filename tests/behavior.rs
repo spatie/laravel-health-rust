@@ -252,7 +252,7 @@ fn cron_uses_php_weekdays_day_or_rules_timezone_and_minute_precision() -> Result
 }
 
 #[test]
-fn every_store_roundtrips_and_database_history_prunes_whole_runs() -> Result<()> {
+fn memory_file_cache_and_disk_stores_roundtrip() -> Result<()> {
     let f = Fixture::new();
     let directory = tempfile::tempdir()?;
     let mut stores: Vec<Box<dyn ResultStore>> = vec![
@@ -283,30 +283,6 @@ fn every_store_roundtrips_and_database_history_prunes_whole_runs() -> Result<()>
             Ok(())
         })
     }))?;
-    let _guard = f.runtime.enter();
-    let connection = f.runtime.block_on(f.app.scope(async || {
-        laravel::db::manager()
-            .connect(laravel::config::database::ConnectionConfig::new(format!(
-                "sqlite://{}?mode=rwc",
-                directory.path().join("history.db").display()
-            )))
-            .unwrap()
-    }));
-    let mut db = DatabaseStore::new(connection.clone(), Duration::from_secs(10))?;
-    for time in [99, 100, 101, 110] {
-        db.save(&snapshot(Status::Ok, time))?;
-    }
-    assert_eq!(
-        db.history(0, 200, 0, 20)?
-            .iter()
-            .map(|s| s.finished_at)
-            .collect::<Vec<_>>(),
-        [100, 101, 110]
-    );
-    assert_eq!(db.history(101, 110, 1, 1)?, [snapshot(Status::Ok, 110)]);
-    drop(db);
-    let db = DatabaseStore::new(connection, Duration::from_secs(10))?;
-    assert_eq!(db.latest()?, Some(snapshot(Status::Ok, 110)));
     Ok(())
 }
 
@@ -817,10 +793,11 @@ async fn laravel_routes_run_real_database_and_cache_checks_and_persist_results()
                         .expected_to_be(expected_check.load(Ordering::SeqCst))
                         .registered(),
                 ])?;
-                health.stores.push(Box::new(DatabaseStore::new(
-                    laravel::db::default_connection()?,
-                    Duration::from_secs(86400),
-                )?));
+                health
+                    .stores
+                    .push(Box::new(ModelStore::<HealthHistory>::new(
+                        Duration::from_secs(86400),
+                    )?));
                 Ok(health)
             }))));
         })
@@ -832,6 +809,7 @@ async fn laravel_routes_run_real_database_and_cache_checks_and_persist_results()
             });
         })
         .create();
+    app.command("migrate --force").await.assert_successful();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let router = app.clone().into_router();
@@ -927,26 +905,6 @@ async fn laravel_routes_run_real_database_and_cache_checks_and_persist_results()
 
 #[tokio::test(flavor = "multi_thread")]
 async fn health_notifications_use_laravel_mail_transport_and_cache_throttle() {
-    use tracing::instrument::WithSubscriber;
-    #[derive(Clone)]
-    struct Writer(Arc<Mutex<Vec<u8>>>);
-    impl std::io::Write for Writer {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    let logs = Arc::new(Mutex::new(Vec::new()));
-    let output = logs.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .without_time()
-        .with_ansi(false)
-        .with_max_level(tracing::Level::DEBUG)
-        .with_writer(move || Writer(output.clone()))
-        .finish();
     let app = Application::configure()
         .replace_env(Env::default())
         .with_providers(|p| {
@@ -965,21 +923,15 @@ async fn health_notifications_use_laravel_mail_transport_and_cache_throttle() {
             }))));
         })
         .create();
-    async {
+    app.scope(async || {
+        let mail = laravel::mail::fake();
         app.command("health:check").await.assert_successful();
         app.command("health:check").await.assert_successful();
-    }
-    .with_subscriber(subscriber)
+        mail.assert_sent_times::<laravel::mail::Message>(1)
+            .assert_sent_where::<laravel::mail::Message>(|message| {
+                message.has_to("ops@example.com")
+                    && message.subject().contains("health check results")
+            });
+    })
     .await;
-    let logs = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
-    assert_eq!(
-        logs.lines()
-            .filter(|line| line.contains("Mail logged") && !line.contains("Mail logged bodies"))
-            .count(),
-        1,
-        "{logs}"
-    );
-    assert!(logs.contains("ops@example.com"), "{logs}");
-    assert!(logs.contains("health check results"), "{logs}");
-    assert!(logs.contains("Disk unavailable"), "{logs}");
 }

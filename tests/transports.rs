@@ -132,25 +132,26 @@ fn webhooks_send_real_slack_and_teams_payloads_and_return_http_failure() -> Resu
         }],
     };
     for kind in [WebhookKind::Slack, WebhookKind::Teams] {
-        WebhookChannel {
-            kind,
-            url: url.clone(),
-            client: reqwest::blocking::Client::new(),
-        }
-        .send("Billing", &snapshot)?;
+        let mut channel = WebhookChannel::new(kind, &url);
+        channel.slack = SlackOptions {
+            channel: Some("#ops".into()),
+            username: Some("Monitor".into()),
+            icon: Some(":heart:".into()),
+        };
+        channel.send("Billing", &snapshot)?;
     }
     assert!(
-        WebhookChannel {
-            kind: WebhookKind::Slack,
-            url,
-            client: reqwest::blocking::Client::new()
-        }
-        .send("Billing", &snapshot)
-        .is_err()
+        WebhookChannel::new(WebhookKind::Slack, url)
+            .send("Billing", &snapshot)
+            .is_err()
     );
     let requests = worker.join().unwrap();
     let slack: Value = serde_json::from_str(&requests[0].2)?;
     let teams: Value = serde_json::from_str(&requests[1].2)?;
+    assert_eq!(slack["channel"], "#ops");
+    assert_eq!(slack["username"], "Monitor");
+    assert_eq!(slack["icon_emoji"], ":heart:");
+    assert!(slack.get("icon_url").is_none());
     assert_eq!(slack["attachments"][0]["color"], "#E01E5A");
     assert_eq!(slack["attachments"][0]["text"], "Queue stalled");
     assert_eq!(
@@ -307,35 +308,65 @@ fn smtp_client_delivers_message_to_loopback_transport() -> Result<()> {
 
 #[cfg(feature = "service-clients")]
 #[test]
-#[ignore = "requires disposable Redis, MySQL and PostgreSQL; see PARITY.md"]
+#[ignore = "requires disposable Redis, MySQL and PostgreSQL; see docs/testing.md"]
 fn real_database_and_redis_clients() -> Result<()> {
-    use spatie_health::adapters::{RedisClient, SqlDiagnostics};
-    let redis = RedisClient::new([(
-        "default".into(),
-        std::env::var("HEALTH_TEST_REDIS").expect("Redis URL"),
-    )])?;
-    assert!(redis.ping("default")?);
-    assert!(redis.used_memory_bytes("default")? > 0);
-    let sql = SqlDiagnostics::connect([
-        (
-            "mysql".into(),
-            std::env::var("HEALTH_TEST_MYSQL").expect("MySQL URL"),
-        ),
-        (
-            "postgres".into(),
-            std::env::var("HEALTH_TEST_POSTGRES").expect("Postgres URL"),
-        ),
-    ])?;
-    for name in ["mysql", "postgres"] {
-        sql.ping(name)?;
-        assert!(sql.connection_count(name)? >= 1);
-        assert!(sql.database_size_mb(name)? >= 0.0);
-        assert!(sql.table_size_mb(name, "health_fixture")? > 0.0);
-        assert!(
-            sql.table_size_mb(name, "health_fixture'; DROP TABLE health_fixture; --")
-                .is_err()
-        );
-        assert!(sql.table_size_mb(name, "health_fixture")? > 0.0);
-    }
+    let app = laravel::Application::configure()
+        .replace_env(laravel::config::Env::default())
+        .with_config(|config, _| {
+            config.redis.connections.insert(
+                "default".into(),
+                laravel::config::redis::ConnectionConfig::new(
+                    std::env::var("HEALTH_TEST_REDIS").expect("Redis URL"),
+                ),
+            );
+            for (name, variable) in [
+                ("mysql", "HEALTH_TEST_MYSQL"),
+                ("postgres", "HEALTH_TEST_POSTGRES"),
+            ] {
+                config.database.connections.insert(
+                    name.into(),
+                    laravel::config::database::ConnectionConfig::new(
+                        std::env::var(variable).expect("database URL"),
+                    ),
+                );
+            }
+        })
+        .create();
+    let runtime = tokio::runtime::Runtime::new()?;
+    runtime.block_on(app.scope(async || -> laravel::Result<()> {
+        for name in ["mysql", "postgres"] {
+            laravel::db::connection(name)?
+                .schema()
+                .create("health_fixture", |table| {
+                    table.id();
+                    table.text("data");
+                })
+                .await?;
+            laravel::db::connection(name)?
+                .table("health_fixture")
+                .insert(laravel::db::values! { "data": "health probe" })
+                .await?;
+        }
+        integration::blocking(|| {
+            let redis = LaravelRedis;
+            assert!(redis.ping("default")?);
+            assert!(redis.used_memory_bytes("default")? > 0);
+            let sql = LaravelDatabase;
+            for name in ["mysql", "postgres"] {
+                sql.ping(name)?;
+                assert!(sql.connection_count(name)? >= 1);
+                assert!(sql.database_size_mb(name)? > 0.0);
+                assert!(sql.table_size_mb(name, "health_fixture")? > 0.0);
+                assert!(
+                    sql.table_size_mb(name, "health_fixture'; DROP TABLE health_fixture; --")
+                        .is_err()
+                );
+                assert!(sql.table_size_mb(name, "health_fixture")? > 0.0);
+            }
+            Ok(())
+        })
+        .await?;
+        Ok(())
+    }))?;
     Ok(())
 }

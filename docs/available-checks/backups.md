@@ -94,16 +94,17 @@ health.checks([check.registered()])?;
 
 ### Check backups on external filesystems
 
-You can supply a `BackupSource` adapter for any filesystem you have configured in your application. This is useful when the backups are stored on an external filesystem.
+Use `DiskBackups` for any named Laravel storage disk. It lists files directly in the selected directory, ignoring nested directories:
 
 ```rust
-use spatie_health::{Check, Health, checks::BackupsCheck};
+use std::sync::Arc;
+use spatie_health::{Check, Health, checks::{BackupsCheck, DiskBackups}};
 
 let mut health = Health::new();
-health.checks([BackupsCheck::new(backups).registered()])?;
+health.checks([BackupsCheck::new(Arc::new(DiskBackups::new("local", "backups")?)).registered()])?;
 ```
 
-Checking backup files on external filesystems can be slow if you have a lot of backup files. Your `BackupSource` adapter can parse the modified date from each filename instead of reading its metadata. You can also limit the size check to only the first and last backup files with `only_check_size_on_first_and_last`.
+`DiskBackups` and `GlobBackups` can parse modification times from filenames using `modified_format` and `timezone`. Otherwise they read filesystem metadata. Listing many remote files can be slow. You can limit the backup size rule to the first and last files with `only_check_size_on_first_and_last`. Applications can implement `BackupSource` for other diagnostic services.
 
 For local filenames containing dates, set `GlobBackups::modified_format` using strftime tokens:
 

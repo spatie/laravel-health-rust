@@ -15,20 +15,26 @@ We highly appreciate you sending us a postcard from your hometown, mentioning wh
 
 ## Installation
 
-Requires Rust 1.99 or newer, edition 2024, and a C compiler for SQLite. This private package is not published on crates.io. Use a local path dependency:
+Requires Rust 1.99 or newer, edition 2024, and a C compiler for SQLite. This package is not published on crates.io. Use a local path dependency:
 
 ```toml
 [dependencies]
 spatie-laravel-health = { path = "../laravel-health-rust" }
 ```
 
-The package uses the published `laravel-rust` 0.1.0 framework. There is no bundled substitute framework. Keep this repository and its documentation private.
+The package uses `laravel-rust` 0.1.0. Register its native service provider with a `HealthFactory` that builds your checks. Use `Health::configured()` to load the application's typed settings, result stores and notification channels, or `Health::new()` for an explicitly configured runner.
 
 Register `integration::service_provider(factory)` on `laravel::Application`, supplying a `HealthFactory` that builds your checks and stores. The [working application example](examples/framework.rs) runs a health command through Laravel. The sample `rust-health` binary uses Laravel's console and HTTP server.
 
-Commands, heartbeat jobs and scheduling use Laravel's own services. `DatabaseStore` uses a real SQLite connection, `CacheStore` uses a Laravel cache repository, and `notifications::LaravelMailer` sends through Laravel's notification mail channel. Mount `web::simple`, `web::json`, `web::page` or `web::oh_dear` on your routes. Set endpoint options with `config.set(web::EndpointOptions { .. })`.
+The package includes:
 
-Health probes remain synchronous because several inspect filesystems or use blocking network clients. Framework commands and routes run them in `tokio::task::block_in_place` on a multithread runtime. If you call `Health::run` directly, use the same boundary inside an application scope. `integration::Cache` only bridges synchronous probes to a real async Laravel repository; it implements no storage or expiry logic.
+- Application, database, Redis, filesystem, HTTP and queue checks, with custom checks, cron schedules, conditions and failure grace periods.
+- Six native console commands, scheduler registration and configurable native heartbeat jobs.
+- Native model history with retention and custom model support, named cache stores and storage disks.
+- Native check lifecycle events, mail notifications, Slack and Microsoft Teams webhooks.
+- Protected JSON, simple, dashboard and Oh Dear routes.
+
+Health probes are synchronous. Commands and routes use `laravel::task::spawn_blocking`, which carries the application scope and works with the native test runtime. Direct async callers can use `integration::run` or `integration::blocking`. Framework services still own caching, persistence, queue execution and event delivery.
 
 ## Usage
 
@@ -51,7 +57,7 @@ The package can also display [an overview](docs/viewing-results/on-a-webpage.md)
 
 Start with [installation & setup](docs/installation-setup.md), [register your first check](docs/basic-usage/registering-your-first-check.md), or [create a custom check](docs/basic-usage/creating-custom-checks.md).
 
-See [PARITY.md](PARITY.md) for behavior and integration differences from the PHP package.
+See [configuration and setup](docs/installation-setup.md), [custom models](docs/storing-results/in-the-database.md), [custom jobs](docs/available-checks/queue.md), and [native framework testing](docs/testing.md).
 
 ## Testing
 

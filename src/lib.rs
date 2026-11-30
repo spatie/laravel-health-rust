@@ -3,7 +3,9 @@
 #[cfg(feature = "service-clients")]
 pub mod adapters;
 pub mod checks;
+pub mod config;
 pub mod engine;
+pub mod events;
 pub mod integration;
 pub mod notifications;
 pub mod stores;

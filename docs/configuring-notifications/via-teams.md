@@ -9,17 +9,16 @@ First, create a webhook in Teams. In the channel you want notifications in, open
 
 Set the trigger's authentication type to **Anyone**. This channel sends requests without a Microsoft Entra token, so tenant-restricted triggers are not supported. Treat the webhook URL as a secret: anyone with the URL can trigger the workflow.
 
-Next, add a Teams webhook channel to your notifications.
+`Health::configured()` adds the channel from `HEALTH_TEAMS_WEBHOOK_URL`. For manual configuration:
 
 ```rust
 use spatie_health::{Health, notifications::{WebhookChannel, WebhookKind}};
 
 let mut health = Health::new();
-health.notifications.channels.push(Box::new(WebhookChannel {
-    kind: WebhookKind::Teams,
-    url: std::env::var("HEALTH_TEAMS_WEBHOOK_URL").unwrap_or_default(),
-    client: reqwest::blocking::Client::new(),
-}));
+health.notifications.channels.push(Box::new(WebhookChannel::new(
+    WebhookKind::Teams,
+    "https://example.com/teams-workflow",
+)));
 ```
 
 Set `HEALTH_TEAMS_WEBHOOK_URL` to the URL you copied.

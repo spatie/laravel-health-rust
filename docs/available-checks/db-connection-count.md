@@ -9,7 +9,7 @@ If there are more than 50 connections, this check will fail. You can customize t
 
 ## Requirements
 
-Supply a `DatabaseDiagnostics` adapter. Enable `service-clients` to use `adapters::SqlDiagnostics`. The framework's SQLite `LaravelDatabase` probe has no server connection-count query and returns an unsupported-operation error for this check.
+Supply `Arc::new(LaravelDatabase)` or your own `DatabaseDiagnostics` probe. Enable `service-clients` for native MySQL and PostgreSQL drivers. SQLite is not a database server and returns an unsupported-operation error for this check.
 
 ## Usage
 

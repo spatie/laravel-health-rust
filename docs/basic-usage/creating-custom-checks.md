@@ -83,6 +83,12 @@ impl UsedDiskSpaceCheck {
 }
 ```
 
+## Lifecycle hooks
+
+Register native event listeners for `events::CheckStarting`, `events::CheckEnded` and `integration::HealthChecked`. Starting and ended events fire only for checks that run. The ended event contains the finalized result, including a crashed status when a probe returns an error. The completed event fires after persistence and notifications for command, HTTP and direct runner invocations. A paused runner emits none of these events.
+
+Custom checks can implement `Check::on_terminate`. Call `Health::terminate(request, response)` explicitly from an application lifecycle hook, passing JSON context that your checks understand. Laravel 0.1.0 has no automatic after-response termination callback; this package does not emulate one. Rust panics are not caught. Probe errors are reported through `laravel::report` without exposing their private details in public results.
+
 ## Adding a short summary
 
 Optionally, you can add a short summary of what the check found, using the `short_summary` method.
