@@ -10,16 +10,15 @@ You can configure the store like this:
 ```rust
 use std::time::Duration;
 use spatie_health::{Health, stores::DatabaseStore};
-use spatie_laravel_standin::database::SqliteDatabase;
 
 let mut health = Health::new();
 health.stores.push(Box::new(DatabaseStore::new(
-    Box::new(SqliteDatabase::memory()?),
+    laravel::db::default_connection()?,
     Duration::from_secs(5 * 86400),
 )?));
 ```
 
-Results are written to the `health_history` table. Call `history(from, to, offset, limit)` to query runs between inclusive Unix timestamps, oldest first.
+This store currently supports SQLite. Construct it inside your health factory, where Laravel's database connection and Tokio runtime are available. Results are written to `health_history`. Call `history(from, to, offset, limit)` to query runs between inclusive Unix timestamps, oldest first, with pagination in the database.
 
 ## Using a custom store
 

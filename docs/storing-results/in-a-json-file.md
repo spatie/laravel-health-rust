@@ -18,7 +18,11 @@ Use `DiskStore` to write to a configured filesystem disk instead.
 use spatie_health::{Health, stores::DiskStore};
 
 let mut health = Health::new();
-health.stores.push(Box::new(DiskStore { disk, path: "health.json".into() }));
+health.stores.push(Box::new(DiskStore {
+    disk: laravel::storage::default_disk()?,
+    path: "health.json".into(),
+    runtime: tokio::runtime::Handle::current(),
+}));
 ```
 
 You can use any of the disks you configured in your application. Using an external disk, like S3, has the benefit that, should your application go down, you can still see the latest results via an S3 URL. In case your app is fully down, external services monitoring your health file should notice that the `finishedAt` key in the contents will not be updated anymore.

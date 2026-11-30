@@ -1,302 +1,317 @@
-//! Framework wiring. Only this module deals with commands and service providers.
-use crate::{Context, Error, Health, Result, RunOptions};
-use serde_json::json;
-use spatie_laravel_contracts::{
-    Cache, Clock, Command, CommandOutput, Job, Queue, Runtime, ServiceProvider,
-    scheduling::{ScheduledCommand, Scheduler},
+//! Laravel integration. Blocking probes run inside `block_in_place` on a multithread runtime.
+use crate::{Context, Health, Result, RunOptions, Snapshot};
+use laravel::{
+    cache::Repository,
+    config::Config,
+    console::{Console, clap},
+    container::{Inject, Registrar},
+    foundation::ServiceProvider,
+    queue::{self, Queueable},
+    schedule::Schedule,
 };
-use std::{
-    sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use serde_json::Value;
+use std::{future::Future, sync::Arc, time::Duration};
+
+pub trait Clock: Send + Sync {
+    fn now(&self) -> Duration;
+}
 
 pub struct SystemClock;
 impl Clock for SystemClock {
     fn now(&self) -> Duration {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("system clock before epoch")
+        Duration::from_secs(laravel::now().timestamp().as_second().max(0) as u64)
     }
 }
 
-pub type HealthFactory = Arc<dyn Fn(&dyn Runtime) -> Result<Health> + Send + Sync>;
-pub type QueueFactory = Arc<dyn Fn() -> Result<Box<dyn Queue>> + Send + Sync>;
+/// A synchronous bridge to a real Laravel repository, not a cache implementation.
+/// Call synchronous health APIs on a blocking thread, with this runtime still alive.
+pub struct Cache {
+    pub repository: Repository,
+    pub runtime: tokio::runtime::Handle,
+    context: laravel::context::Context,
+}
+
+impl Cache {
+    pub fn new(repository: Repository) -> Result<Self> {
+        Ok(Self {
+            repository,
+            runtime: tokio::runtime::Handle::current(),
+            context: laravel::context::Context::current().ok_or_else(|| {
+                crate::Error::Invalid("construct Cache inside a Laravel application scope".into())
+            })?,
+        })
+    }
+    pub fn wait<T>(&self, future: impl Future<Output = T>) -> T {
+        self.runtime.block_on(self.context.clone().scope(future))
+    }
+    pub fn get(&self, key: &str) -> Result<Option<Value>> {
+        Ok(self.wait(self.repository.get(key))?)
+    }
+    pub fn put(&self, key: &str, value: Value, ttl: Duration) -> Result<()> {
+        Ok(self.wait(self.repository.put(key, value, ttl))?)
+    }
+    pub fn add(&self, key: &str, value: Value, ttl: Duration) -> Result<bool> {
+        Ok(self.wait(self.repository.add(key, value, ttl))?)
+    }
+    pub fn forget(&self, key: &str) -> Result<()> {
+        self.wait(self.repository.forget(key))?;
+        Ok(())
+    }
+}
+
+#[derive(Clone)]
+pub struct HealthFactory(pub Arc<dyn Fn() -> Result<Health> + Send + Sync>);
 
 pub struct HealthServiceProvider {
     pub factory: HealthFactory,
-    pub cache: Arc<dyn Cache>,
-    pub clock: Arc<dyn Clock>,
-    pub queue: Option<QueueFactory>,
 }
-
-pub const COMMANDS: [&str; 6] = [
-    "health:check",
-    "health:list",
-    "health:pause",
-    "health:resume",
-    "health:schedule-check-heartbeat",
-    "health:queue-check",
-];
 
 impl ServiceProvider for HealthServiceProvider {
-    fn register(&self, runtime: &mut dyn Runtime) -> spatie_laravel_contracts::Result<()> {
-        runtime.config_mut().defaults("health", json!({"treat_skipped_as_failure":true,"json_results_failure_status":200,"theme":"light"}))?;
-        for name in COMMANDS {
-            runtime.commands_mut().register(Arc::new(HealthCommand {
-                name,
-                factory: self.factory.clone(),
-                cache: self.cache.clone(),
-                clock: self.clock.clone(),
-                queue: self.queue.clone(),
-            }))?;
-        }
-        Ok(())
+    fn config(&self, config: &mut Config, _env: &laravel::config::Env) {
+        config.set(crate::web::EndpointOptions::default());
+    }
+    fn register(&self, app: &mut Registrar) {
+        app.instance(self.factory.clone());
+        app.commands()
+            .add::<CheckCommand>()
+            .add::<ListCommand>()
+            .add::<PauseCommand>()
+            .add::<ResumeCommand>()
+            .add::<QueueCommand>()
+            .add::<ScheduleCommand>();
     }
 }
 
-struct HealthCommand {
-    name: &'static str,
-    factory: HealthFactory,
-    cache: Arc<dyn Cache>,
-    clock: Arc<dyn Clock>,
-    queue: Option<QueueFactory>,
-}
-
-impl Command for HealthCommand {
-    fn name(&self) -> &'static str {
-        self.name
-    }
-    fn run(
-        &self,
-        runtime: &dyn Runtime,
-        args: &[String],
-    ) -> spatie_laravel_contracts::Result<CommandOutput> {
-        self.execute(runtime, args)
-            .map_err(|error| spatie_laravel_contracts::Error::Backend(error.to_string()))
-    }
-}
-
-impl HealthCommand {
-    fn execute(&self, runtime: &dyn Runtime, args: &[String]) -> Result<CommandOutput> {
-        let ctx = Context {
-            config: runtime.config(),
-            cache: self.cache.as_ref(),
-            clock: self.clock.as_ref(),
-        };
-        let mut output = CommandOutput {
-            exit_code: 0,
-            stdout: String::new(),
-        };
-        match self.name {
-            "health:pause" => {
-                if args.len() > 1 {
-                    return Err(Error::Invalid("usage: health:pause [seconds]".into()));
-                }
-                let seconds = args
-                    .first()
-                    .map(|s| s.parse::<u64>().map_err(|e| Error::Invalid(e.to_string())))
-                    .transpose()?
-                    .unwrap_or(300);
-                Health::pause(&ctx, Duration::from_secs(seconds))?;
-                output.stdout = "Checks paused\n".into();
-            }
-            "health:resume" => {
-                no_args(args)?;
-                Health::resume(&ctx)?;
-                output.stdout = "Checks resumed\n".into();
-            }
-            "health:list" => {
-                let mut health = (self.factory)(runtime)?;
-                let mut options = RunOptions::default();
-                let mut fresh = false;
-                for argument in args {
-                    match argument.as_str() {
-                        "--fresh" => fresh = true,
-                        "--do-not-store-results" => options.do_not_store_results = true,
-                        "--no-notification" => options.no_notification = true,
-                        "--fail-command-on-failing-check" => {
-                            options.fail_command_on_failing_check = true
-                        }
-                        _ => {
-                            return Err(Error::Invalid(format!(
-                                "unknown health:list argument {argument}"
-                            )));
-                        }
-                    }
-                }
-                let snapshot = if fresh {
-                    health.run(&ctx, options)?
-                } else {
-                    None
-                };
-                let snapshot = match snapshot {
-                    Some(snapshot) => Some(snapshot),
-                    None => health.latest()?,
-                };
-                if let Some(snapshot) = snapshot {
-                    output.exit_code = u8::from(
-                        options.fail_command_on_failing_check && snapshot.command_failed(),
-                    );
-                    output.stdout = snapshot
-                        .check_results
-                        .iter()
-                        .map(|r| format!("{}\t{}\t{}\n", r.label, r.status.as_str(), r.summary()))
-                        .collect();
-                } else {
-                    output.stdout = "No health check results yet\n".into();
-                }
-            }
-            "health:schedule-check-heartbeat" => {
-                no_args(args)?;
-                for key in (self.factory)(runtime)?.schedule_heartbeat_keys() {
-                    ctx.heartbeat(&key)?;
-                }
-                output.stdout = "Schedule heartbeat recorded\n".into();
-            }
-            "health:queue-check" => {
-                no_args(args)?;
-                let heartbeats = (self.factory)(runtime)?.queue_heartbeat_keys();
-                if !heartbeats.is_empty() {
-                    let factory = self
-                        .queue
-                        .as_ref()
-                        .ok_or_else(|| Error::Invalid("queue factory not configured".into()))?;
-                    let mut queue = factory()?;
-                    for (name, key) in heartbeats {
-                        queue.push(
-                            &name,
-                            Job {
-                                name: "health.heartbeat".into(),
-                                payload: json!({"cache_key":key}),
-                            },
-                        )?;
-                    }
-                }
-                output.stdout = "Queue heartbeat jobs dispatched\n".into();
-            }
-            "health:check" => {
-                let mut options = RunOptions::default();
-                let mut json = false;
-                for arg in args {
-                    match arg.as_str() {
-                        "--do-not-store-results" => options.do_not_store_results = true,
-                        "--no-notification" => options.no_notification = true,
-                        "--fail-command-on-failing-check" => {
-                            options.fail_command_on_failing_check = true
-                        }
-                        "--json" => json = true,
-                        _ => {
-                            return Err(Error::Invalid(format!(
-                                "unknown health:check argument {arg}"
-                            )));
-                        }
-                    }
-                }
-                let mut health = (self.factory)(runtime)?;
-                if let Some(snapshot) = health.run(&ctx, options)? {
-                    output.exit_code = u8::from(
-                        options.fail_command_on_failing_check && snapshot.command_failed(),
-                    );
-                    output.stdout = if json {
-                        format!("{}\n", serde_json::to_string(&snapshot)?)
-                    } else {
-                        snapshot
-                            .check_results
-                            .iter()
-                            .map(|r| {
-                                format!("{}\t{}\t{}\n", r.label, r.status.as_str(), r.summary())
-                            })
-                            .collect()
-                    };
-                } else {
-                    output.stdout = if json {
-                        "null\n".into()
-                    } else {
-                        "Checks paused\n".into()
-                    };
-                }
-            }
-            _ => unreachable!("only built-in commands registered"),
-        }
-        Ok(output)
-    }
-}
-
-fn no_args(args: &[String]) -> Result<()> {
-    if args.is_empty() {
-        Ok(())
-    } else {
-        Err(Error::Invalid("unexpected command arguments".into()))
-    }
-}
-
-/// Called by the worker *after dequeue*, not by the dispatcher.
-pub fn handle_heartbeat_job(context: &Context<'_>, job: &Job) -> Result<()> {
-    if job.name != "health.heartbeat" {
-        return Err(Error::Invalid("not a health heartbeat job".into()));
-    }
-    let key = job.payload["cache_key"]
-        .as_str()
-        .ok_or_else(|| Error::Invalid("heartbeat job lacks cache_key".into()))?;
-    context.heartbeat(key)
-}
-
-pub fn register_schedule(scheduler: &mut dyn Scheduler) -> Result<()> {
+pub fn register_schedule(schedule: &mut Schedule) {
     for command in [
         "health:schedule-check-heartbeat",
         "health:queue-check",
         "health:check",
     ] {
-        scheduler.register(ScheduledCommand {
-            command: command.into(),
-            arguments: vec![],
-            expression: "* * * * *".into(),
-            timezone: "UTC".into(),
-        })?;
+        schedule.command(command).every_minute().blocking();
     }
-    Ok(())
 }
 
-/// Execute due command registrations once per minute in a host-owned scheduler loop.
-/// The caller persists `last_minute` across ticks and provides overlap exclusion across hosts.
-pub fn tick_schedule(
-    scheduler: &dyn Scheduler,
-    runtime: &dyn Runtime,
-    now: Duration,
-    last_minute: &mut Option<u64>,
-) -> Result<Vec<CommandOutput>> {
-    use std::str::FromStr;
-    let minute = now.as_secs() / 60;
-    if *last_minute == Some(minute) {
-        return Ok(vec![]);
+pub(crate) fn context<'a>(config: &'a Config, cache: &'a Cache) -> Context<'a> {
+    Context {
+        config,
+        cache,
+        clock: &SystemClock,
     }
-    let at = jiff::Timestamp::from_second(
-        i64::try_from(minute * 60).map_err(|e| Error::Invalid(e.to_string()))?,
-    )
-    .map_err(|e| Error::Invalid(e.to_string()))?;
-    let mut due = vec![];
-    for task in scheduler.tasks() {
-        if task.expression.split_whitespace().count() != 5 {
-            return Err(Error::Invalid("cron requires five fields".into()));
-        }
-        let cron =
-            croner::Cron::from_str(&task.expression).map_err(|e| Error::Invalid(e.to_string()))?;
-        let timezone =
-            jiff::tz::TimeZone::get(&task.timezone).map_err(|e| Error::Invalid(e.to_string()))?;
-        if cron
-            .is_time_matching(&at.to_zoned(timezone))
-            .map_err(|e| Error::Invalid(e.to_string()))?
-        {
-            due.push(task);
-        }
+}
+
+pub(crate) async fn cache() -> laravel::Result<Cache> {
+    Ok(Cache::new(laravel::cache::manager().default_store()?)?)
+}
+
+/// Run completed, emitted through Laravel's event dispatcher after results are stored.
+#[derive(Clone)]
+pub struct HealthChecked(pub Snapshot);
+
+pub async fn run(
+    factory: &HealthFactory,
+    options: RunOptions,
+) -> laravel::Result<Option<Snapshot>> {
+    let cache = cache().await?;
+    let config = laravel::config();
+    let snapshot = tokio::task::block_in_place(|| {
+        let mut health = (factory.0)()?;
+        health.run(&context(&config, &cache), options)
+    })?;
+    if let Some(snapshot) = &snapshot {
+        laravel::event::dispatch(HealthChecked(snapshot.clone())).await?;
     }
-    *last_minute = Some(minute);
-    due.into_iter()
-        .map(|task| {
-            Ok(runtime
-                .commands()
-                .find(&task.command)?
-                .run(runtime, &task.arguments)?)
-        })
-        .collect()
+    Ok(snapshot)
+}
+
+#[derive(clap::Parser)]
+#[command(name = "health:check", about = "Run application health checks")]
+pub struct CheckCommand {
+    #[arg(long)]
+    json: bool,
+    #[arg(long)]
+    do_not_store_results: bool,
+    #[arg(long)]
+    no_notification: bool,
+    #[arg(long)]
+    fail_command_on_failing_check: bool,
+}
+
+#[laravel::console::command]
+impl CheckCommand {
+    async fn handle(
+        self,
+        console: &mut Console,
+        factory: Inject<HealthFactory>,
+    ) -> laravel::Result<u8> {
+        let snapshot = run(
+            &factory,
+            RunOptions {
+                do_not_store_results: self.do_not_store_results,
+                no_notification: self.no_notification,
+                fail_command_on_failing_check: self.fail_command_on_failing_check,
+            },
+        )
+        .await?;
+        if self.json {
+            console.line(serde_json::to_string(&snapshot)?);
+        } else if let Some(snapshot) = &snapshot {
+            print_snapshot(console, snapshot);
+        } else {
+            console.line("Checks paused");
+        }
+        Ok(u8::from(
+            self.fail_command_on_failing_check && snapshot.is_some_and(|s| s.command_failed()),
+        ))
+    }
+}
+
+fn print_snapshot(console: &mut Console, snapshot: &Snapshot) {
+    for result in &snapshot.check_results {
+        console.line(format!(
+            "{}\t{}\t{}",
+            result.label,
+            result.status.as_str(),
+            result.summary()
+        ));
+    }
+}
+
+#[derive(clap::Parser)]
+#[command(name = "health:list", about = "List the latest health results")]
+pub struct ListCommand {
+    #[arg(long)]
+    fresh: bool,
+    #[arg(long)]
+    do_not_store_results: bool,
+    #[arg(long)]
+    no_notification: bool,
+    #[arg(long)]
+    fail_command_on_failing_check: bool,
+}
+#[laravel::console::command]
+impl ListCommand {
+    async fn handle(
+        self,
+        console: &mut Console,
+        factory: Inject<HealthFactory>,
+    ) -> laravel::Result<u8> {
+        let fresh = if self.fresh {
+            run(
+                &factory,
+                RunOptions {
+                    do_not_store_results: self.do_not_store_results,
+                    no_notification: self.no_notification,
+                    fail_command_on_failing_check: self.fail_command_on_failing_check,
+                },
+            )
+            .await?
+        } else {
+            None
+        };
+        let snapshot = match fresh {
+            Some(snapshot) => Some(snapshot),
+            None => tokio::task::block_in_place(|| (factory.0)()?.latest())?,
+        };
+        let failed = self.fail_command_on_failing_check
+            && snapshot.as_ref().is_some_and(Snapshot::command_failed);
+        if let Some(snapshot) = snapshot {
+            print_snapshot(console, &snapshot);
+        } else {
+            console.line("No health check results yet");
+        }
+        Ok(u8::from(failed))
+    }
+}
+
+#[derive(clap::Parser)]
+#[command(name = "health:pause", about = "Pause checks for a number of seconds")]
+pub struct PauseCommand {
+    #[arg(default_value_t = 300)]
+    seconds: u64,
+}
+#[laravel::console::command]
+impl PauseCommand {
+    async fn handle(self, console: &mut Console) -> laravel::Result<()> {
+        laravel::cache::put("health:paused", true, Duration::from_secs(self.seconds)).await?;
+        console.line("Checks paused");
+        Ok(())
+    }
+}
+
+#[derive(clap::Parser)]
+#[command(name = "health:resume", about = "Resume health checks")]
+pub struct ResumeCommand;
+#[laravel::console::command]
+impl ResumeCommand {
+    async fn handle(self, console: &mut Console) -> laravel::Result<()> {
+        laravel::cache::forget("health:paused").await?;
+        console.line("Checks resumed");
+        Ok(())
+    }
+}
+
+#[derive(Queueable)]
+pub struct HeartbeatJob {
+    pub cache_key: String,
+}
+#[queue::job(name = "spatie.health.heartbeat")]
+impl HeartbeatJob {
+    async fn handle(self) -> laravel::Result<()> {
+        laravel::cache::put(
+            &self.cache_key,
+            SystemClock.now().as_secs(),
+            Duration::from_secs(86400 * 365),
+        )
+        .await
+    }
+}
+
+#[derive(clap::Parser)]
+#[command(name = "health:queue-check", about = "Dispatch heartbeat jobs")]
+pub struct QueueCommand;
+#[laravel::console::command]
+impl QueueCommand {
+    async fn handle(
+        self,
+        console: &mut Console,
+        factory: Inject<HealthFactory>,
+    ) -> laravel::Result<()> {
+        let keys = tokio::task::block_in_place(|| (factory.0)().map(|h| h.queue_heartbeat_keys()))?;
+        for (queue, cache_key) in keys {
+            queue::dispatch(HeartbeatJob { cache_key })
+                .on_queue(queue)
+                .await?;
+        }
+        console.line("Queue heartbeat jobs dispatched");
+        Ok(())
+    }
+}
+
+#[derive(clap::Parser)]
+#[command(
+    name = "health:schedule-check-heartbeat",
+    about = "Record scheduler heartbeat"
+)]
+pub struct ScheduleCommand;
+#[laravel::console::command]
+impl ScheduleCommand {
+    async fn handle(
+        self,
+        console: &mut Console,
+        factory: Inject<HealthFactory>,
+    ) -> laravel::Result<()> {
+        let keys =
+            tokio::task::block_in_place(|| (factory.0)().map(|h| h.schedule_heartbeat_keys()))?;
+        for key in keys {
+            laravel::cache::put(
+                &key,
+                SystemClock.now().as_secs(),
+                Duration::from_secs(86400 * 365),
+            )
+            .await?;
+        }
+        console.line("Schedule heartbeat recorded");
+        Ok(())
+    }
 }

@@ -13,23 +13,17 @@ First, you must schedule `health:queue-check` to run every minute. This command 
 
 ### Scheduling the command
 
-`integration::register_schedule` registers the queue heartbeat command alongside the health runner and scheduler heartbeat. Supply a queue factory to `HealthServiceProvider`.
+`integration::register_schedule` registers the queue heartbeat command alongside the health runner and scheduler heartbeat. Jobs use Laravel's configured queue connection.
 
 ```rust
 use spatie_health::integration::register_schedule;
 
-register_schedule(&mut scheduler)?;
+register_schedule(&mut scheduler);
 ```
 
 ### Handling the heartbeat job
 
-Your worker must pass each `health.heartbeat` job to `handle_heartbeat_job` after dequeueing it.
-
-```rust
-use spatie_health::integration::handle_heartbeat_job;
-
-handle_heartbeat_job(&context, &job)?;
-```
+Run Laravel's `queue:work` with the queues you monitor. Laravel registers `HeartbeatJob` through its job macro, then restores, executes and acknowledges it. A heartbeat is written by its handler. Use an asynchronous connection such as `QUEUE_CONNECTION=database`; a synchronous connection executes inline and cannot prove a worker is alive. A database queue needs Laravel's queue tables. Configure a shared Laravel cache for separate scheduler and worker processes.
 
 Next, you must register a `QueueCheck`. When providing no options, this check will monitor the `default` queue, and will fail if the job dispatched by `health:queue-check` isn't handled within 5 minutes.
 

@@ -3,7 +3,7 @@ title: Cached config, routes, and events
 weight: 4
 ---
 
-To improve performance, your application can cache configuration files, routes and events. Using the `OptimizedAppCheck` you can make sure these things are actually cached.
+Laravel 0.1.0 has no PHP-style configuration, route or event cache state to inspect. `OptimizedAppCheck` returns an unsupported-operation error, which the runner records as `crashed`. Do not register it in this framework integration. It no longer accepts invented configuration flags as evidence of optimization.
 
 ## Usage
 
@@ -16,11 +16,11 @@ let mut health = Health::new();
 health.checks([OptimizedAppCheck::new().registered()])?;
 ```
 
-Set `app.optimized.config`, `app.optimized.routes` and `app.optimized.events` in your application configuration to reflect its actual cache state. This check will pass if all three are `true`.
+The registration above illustrates the existing check API; it does not make optimization detection available.
 
 ### Only check certain caches
 
-By default, the check will make sure that config, routes and events are cached. If you only want to check certain caches, you can call the `check_config`, `check_routes` and `check_events` methods.
+The `check_config`, `check_routes` and `check_events` selectors remain available, but none can be evaluated against framework 0.1.0.
 
 In this example, we'll only check for cached config and routes.
 

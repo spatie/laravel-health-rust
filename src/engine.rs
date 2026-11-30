@@ -1,8 +1,9 @@
+use crate::integration::{Cache, Clock};
 use crate::{Error, Result, notifications::Notifications, stores::ResultStore};
 use jiff::{Timestamp, tz::TimeZone};
+use laravel::config::Config;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use spatie_laravel_contracts::{Cache, Clock, Config, Event, Events, Report, Reporter};
 use std::{collections::HashSet, str::FromStr, time::Duration};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,8 +139,8 @@ impl Snapshot {
 
 /// The clock returns time since the Unix epoch. Cache TTLs may use a separate clock.
 pub struct Context<'a> {
-    pub config: &'a dyn Config,
-    pub cache: &'a dyn Cache,
+    pub config: &'a Config,
+    pub cache: &'a Cache,
     pub clock: &'a dyn Clock,
 }
 
@@ -359,16 +360,6 @@ impl Health {
 
     /// Returns `None` when paused; the previous stored results remain unchanged.
     pub fn run(&mut self, ctx: &Context<'_>, options: RunOptions) -> Result<Option<Snapshot>> {
-        self.run_observed(ctx, options, None, None)
-    }
-
-    pub fn run_observed(
-        &mut self,
-        ctx: &Context<'_>,
-        options: RunOptions,
-        events: Option<&dyn Events>,
-        mut reporter: Option<&mut dyn Reporter>,
-    ) -> Result<Option<Snapshot>> {
         if ctx.cache.get("health:paused")?.is_some() {
             return Ok(None);
         }
@@ -379,21 +370,10 @@ impl Health {
                 result.status = Status::Skipped;
                 result
             } else {
-                if let Some(events) = events {
-                    events.dispatch(&Event {
-                        name: "health.check.starting".into(),
-                        payload: json!({"name": check.name}),
-                    })?;
-                }
                 let mut result = match check.check.run(ctx) {
                     Ok(result) => result,
                     Err(error) => {
-                        if let Some(reporter) = reporter.as_deref_mut() {
-                            reporter.report(Report {
-                                message: error.to_string(),
-                                context: json!({"check": check.name}),
-                            })?;
-                        }
+                        laravel::report(error);
                         let mut result =
                             CheckResult::make().short_summary("Check did not complete");
                         result.status = Status::Crashed;
@@ -417,12 +397,6 @@ impl Health {
                 }
                 result.name.clone_from(&check.name);
                 result.label.clone_from(&check.label);
-                if let Some(events) = events {
-                    events.dispatch(&Event {
-                        name: "health.check.ended".into(),
-                        payload: json!({"name": check.name, "result": result}),
-                    })?;
-                }
                 result
             };
             result.name.clone_from(&check.name);

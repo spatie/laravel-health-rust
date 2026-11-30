@@ -10,13 +10,13 @@ This check makes sure your application can connect to a database. If the `defaul
 Here's how you can register the check.
 
 ```rust
-use spatie_health::{Check, Health, checks::DatabaseCheck};
+use spatie_health::{Check, Health, checks::{DatabaseCheck, LaravelDatabase}};
 
 let mut health = Health::new();
-health.checks([DatabaseCheck::new(database).registered()])?;
+health.checks([DatabaseCheck::new(std::sync::Arc::new(LaravelDatabase)).registered()])?;
 ```
 
-Enable `service-clients` to use `adapters::SqlDiagnostics` for MySQL and PostgreSQL.
+`LaravelDatabase` resolves default or named connections from Laravel's real database manager. Enable `service-clients` to use the external `adapters::SqlDiagnostics` client for MySQL and PostgreSQL instead.
 
 ### Specifying the database connection
 

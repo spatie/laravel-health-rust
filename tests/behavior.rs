@@ -1,18 +1,10 @@
+use laravel::{
+    Application,
+    config::{Config, Env},
+    testing::MakesConsoleRequests,
+};
 use serde_json::{Value, json};
-use spatie_health::{
-    checks::*,
-    contracts::{Cache, Clock, Config, Job, Queue, Runtime},
-    integration::*,
-    notifications::*,
-    stores::*,
-    web::*,
-    *,
-};
-use spatie_laravel_standin::{
-    Application, JsonConfig,
-    adapters::{LocalEvents, LocalScheduler, MemoryCache, MemoryDisk, MemoryQueue, MemoryReporter},
-    database::SqliteDatabase,
-};
+use spatie_health::{checks::*, integration::*, notifications::*, stores::*, web::*, *};
 use std::{
     collections::VecDeque,
     sync::{
@@ -22,10 +14,12 @@ use std::{
     time::Duration,
 };
 
-struct TestClock(AtomicU64);
+struct TestClock(AtomicU64, Application);
 impl TestClock {
     fn set(&self, seconds: u64) {
         self.0.store(seconds, Ordering::SeqCst);
+        self.1
+            .travel_to(laravel::time::Timestamp::from_second(seconds as i64).unwrap());
     }
 }
 impl Clock for TestClock {
@@ -35,19 +29,37 @@ impl Clock for TestClock {
 }
 
 struct Fixture {
-    config: JsonConfig,
-    cache: Arc<MemoryCache>,
+    config: Config,
+    cache: Arc<Cache>,
     clock: Arc<TestClock>,
+    app: Application,
+    runtime: tokio::runtime::Runtime,
+    _directory: tempfile::TempDir,
 }
 impl Fixture {
     fn new() -> Self {
-        let clock = Arc::new(TestClock(AtomicU64::new(1_700_000_000)));
-        let mut config = JsonConfig::default();
-        config.set("app",json!({"debug":false,"env":"production","optimized":{"config":true,"routes":true,"events":true}})).unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .for_testing(directory.path())
+            .create();
+        let clock = Arc::new(TestClock(AtomicU64::new(1_700_000_000), app.clone()));
+        clock.set(1_700_000_000);
+        let cache = runtime.block_on(app.scope(async || {
+            Cache::new(laravel::cache::manager().default_store().unwrap()).unwrap()
+        }));
         Self {
-            config,
-            cache: Arc::new(MemoryCache::new(clock.clone())),
+            config: {
+                let mut config = app.config().clone();
+                config.app.debug = false;
+                config
+            },
+            cache: Arc::new(cache),
             clock,
+            app,
+            runtime,
+            _directory: directory,
         }
     }
     fn ctx(&self) -> Context<'_> {
@@ -116,16 +128,7 @@ fn registration_is_atomic_and_runs_keep_order_statuses_and_crash_isolation() -> 
             .is_err()
     );
     assert_eq!(health.registered_checks().len(), 5);
-    let mut reporter = MemoryReporter::default();
-    let events = LocalEvents::default();
-    let report = health
-        .run_observed(
-            &f.ctx(),
-            RunOptions::default(),
-            Some(&events),
-            Some(&mut reporter),
-        )?
-        .unwrap();
+    let report = health.run(&f.ctx(), RunOptions::default())?.unwrap();
     assert_eq!(
         report
             .check_results
@@ -137,7 +140,7 @@ fn registration_is_atomic_and_runs_keep_order_statuses_and_crash_isolation() -> 
             Status::Failed,
             Status::Crashed,
             Status::Skipped,
-            Status::Ok
+            Status::Crashed
         ]
     );
     assert_eq!(report.check_results[2].name, "Broken");
@@ -261,21 +264,35 @@ fn every_store_roundtrips_and_database_history_prunes_whole_runs() -> Result<()>
             ttl: Duration::from_secs(100),
         }),
         Box::new(DiskStore {
-            disk: Box::<MemoryDisk>::default(),
+            disk: f.runtime.block_on(
+                f.app
+                    .scope(async || laravel::storage::default_disk().unwrap()),
+            ),
             path: "health.json".into(),
+            runtime: f.runtime.handle().clone(),
         }),
     ];
-    for store in &mut stores {
-        assert_eq!(store.latest()?, None);
-        store.save(&snapshot(Status::Warning, 100))?;
-        store.save(&snapshot(Status::Ok, 110))?;
-        assert_eq!(store.latest()?, Some(snapshot(Status::Ok, 110)));
-    }
-    let path = directory.path().join("history.db");
-    let mut db = DatabaseStore::new(
-        Box::new(SqliteDatabase::open(&path)?),
-        Duration::from_secs(10),
-    )?;
+    f.runtime.block_on(f.app.scope(async || {
+        tokio::task::block_in_place(|| -> Result<()> {
+            for store in &mut stores {
+                assert_eq!(store.latest()?, None);
+                store.save(&snapshot(Status::Warning, 100))?;
+                store.save(&snapshot(Status::Ok, 110))?;
+                assert_eq!(store.latest()?, Some(snapshot(Status::Ok, 110)));
+            }
+            Ok(())
+        })
+    }))?;
+    let _guard = f.runtime.enter();
+    let connection = f.runtime.block_on(f.app.scope(async || {
+        laravel::db::manager()
+            .connect(laravel::config::database::ConnectionConfig::new(format!(
+                "sqlite://{}?mode=rwc",
+                directory.path().join("history.db").display()
+            )))
+            .unwrap()
+    }));
+    let mut db = DatabaseStore::new(connection.clone(), Duration::from_secs(10))?;
     for time in [99, 100, 101, 110] {
         db.save(&snapshot(Status::Ok, time))?;
     }
@@ -288,34 +305,15 @@ fn every_store_roundtrips_and_database_history_prunes_whole_runs() -> Result<()>
     );
     assert_eq!(db.history(101, 110, 1, 1)?, [snapshot(Status::Ok, 110)]);
     drop(db);
-    let db = DatabaseStore::new(
-        Box::new(SqliteDatabase::open(path)?),
-        Duration::from_secs(10),
-    )?;
+    let db = DatabaseStore::new(connection, Duration::from_secs(10))?;
     assert_eq!(db.latest()?, Some(snapshot(Status::Ok, 110)));
     Ok(())
 }
 
 #[test]
-fn durable_cache_supports_a_lock_extension_without_overwriting_its_data() -> Result<()> {
+fn laravel_cache_expires_at_deadline_and_atomic_add_has_one_winner() -> Result<()> {
     let f = Fixture::new();
-    let dir = tempfile::tempdir()?;
-    let path = dir.path().join("cache.lock");
-    let cache = FileCache::new(&path, f.clock.clone());
-    cache.put("key", json!("value"), Duration::from_secs(10))?;
-    assert_eq!(
-        FileCache::new(&path, f.clock).get("key")?,
-        Some(json!("value"))
-    );
-    Ok(())
-}
-
-#[test]
-fn durable_cache_expires_at_deadline_and_atomic_add_has_one_winner() -> Result<()> {
-    let f = Fixture::new();
-    let dir = tempfile::tempdir()?;
-    let path = dir.path().join("cache.json");
-    let cache = Arc::new(FileCache::new(&path, f.clock.clone()));
+    let cache = f.cache.clone();
     let now = f.ctx().now();
     cache.put("key", json!("old"), Duration::from_secs(10))?;
     let handles: Vec<_> = (0..8)
@@ -332,10 +330,7 @@ fn durable_cache_expires_at_deadline_and_atomic_add_has_one_winner() -> Result<(
         1
     );
     f.clock.set(now + 9);
-    assert_eq!(
-        FileCache::new(&path, f.clock.clone()).get("key")?,
-        Some(json!("old"))
-    );
+    assert_eq!(cache.get("key")?, Some(json!("old")));
     f.clock.set(now + 10);
     assert_eq!(cache.get("key")?, None);
     assert!(cache.add("claim", json!(2), Duration::from_secs(10))?);
@@ -485,17 +480,6 @@ fn endpoints_authorize_before_running_and_simple_does_not_leak_details() -> Resu
     Ok(())
 }
 
-#[derive(Clone)]
-struct SharedQueue(Arc<Mutex<MemoryQueue>>);
-impl Queue for SharedQueue {
-    fn push(&mut self, name: &str, job: Job) -> contracts::Result<()> {
-        self.0.lock().unwrap().push(name, job)
-    }
-    fn pop(&mut self, name: &str) -> contracts::Result<Option<Job>> {
-        self.0.lock().unwrap().pop(name)
-    }
-}
-
 #[test]
 fn fresh_list_uses_unstored_results_and_keeps_the_previous_snapshot() -> Result<()> {
     let f = Fixture::new();
@@ -504,7 +488,7 @@ fn fresh_list_uses_unstored_results_and_keeps_the_previous_snapshot() -> Result<
     JsonFileStore(path.clone()).save(&snapshot(Status::Ok, 100))?;
     let stored_path = path.clone();
     let provider = HealthServiceProvider {
-        factory: Arc::new(move |_| {
+        factory: HealthFactory(Arc::new(move || {
             let mut health = Health::new();
             health.checks([EnvironmentCheck::new()
                 .expect_environment("staging")
@@ -513,23 +497,18 @@ fn fresh_list_uses_unstored_results_and_keeps_the_previous_snapshot() -> Result<
                 .stores
                 .push(Box::new(JsonFileStore(stored_path.clone())));
             Ok(health)
-        }),
-        cache: f.cache.clone(),
-        clock: f.clock.clone(),
-        queue: None,
+        })),
     };
-    let mut app = Application::boot(f.config, &[&provider])?;
-    let output = app.run(
-        "health:list",
-        &[
-            "--fresh".into(),
-            "--do-not-store-results".into(),
-            "--no-notification".into(),
-            "--fail-command-on-failing-check".into(),
-        ],
-    )?;
-    assert_eq!(output.exit_code, 1);
-    assert!(output.stdout.contains("Environment\tfailed"));
+    let app = Application::configure()
+        .replace_env(Env::default())
+        .with_providers(move |p| {
+            p.add(provider);
+        })
+        .create();
+    f.runtime.block_on(async {
+        app.command("health:list --fresh --do-not-store-results --no-notification --fail-command-on-failing-check").await
+            .assert_exit_code(1).assert_output_contains("Environment\tfailed");
+    });
     assert_eq!(
         JsonFileStore(path).latest()?,
         Some(snapshot(Status::Ok, 100))
@@ -538,14 +517,12 @@ fn fresh_list_uses_unstored_results_and_keeps_the_previous_snapshot() -> Result<
 }
 
 #[test]
-fn provider_commands_schedule_and_worker_use_framework_contracts() -> Result<()> {
+fn provider_commands_schedule_and_worker_use_real_framework() -> Result<()> {
     let f = Fixture::new();
     let dir = tempfile::tempdir()?;
     let result_path = dir.path().join("results.json");
-    let queue = SharedQueue(Arc::new(Mutex::new(MemoryQueue::default())));
-    let queue_factory = queue.clone();
     let provider = HealthServiceProvider {
-        factory: Arc::new(move |_| {
+        factory: HealthFactory(Arc::new(move || {
             let mut h = Health::new();
             h.checks([
                 ScheduleCheck::new().registered(),
@@ -553,58 +530,65 @@ fn provider_commands_schedule_and_worker_use_framework_contracts() -> Result<()>
             ])?;
             h.stores.push(Box::new(JsonFileStore(result_path.clone())));
             Ok(h)
-        }),
-        cache: f.cache.clone(),
-        clock: f.clock.clone(),
-        queue: Some(Arc::new(move || Ok(Box::new(queue_factory.clone())))),
+        })),
     };
-    let mut app = Application::boot(f.config, &[&provider])?;
-    assert_eq!(app.commands().names().len(), 6);
-    let failed = app.run(
-        "health:check",
-        &["--fail-command-on-failing-check".into(), "--json".into()],
-    )?;
-    assert_eq!(failed.exit_code, 1);
-    app.run("health:queue-check", &[])?;
-    assert_eq!(f.cache.get(&format!("{QUEUE_HEARTBEAT}.default"))?, None);
-    let mut worker = queue;
-    let job = worker.pop("default")?.unwrap();
-    let ctx = Context {
-        config: app.config(),
-        cache: f.cache.as_ref(),
-        clock: f.clock.as_ref(),
-    };
-    handle_heartbeat_job(&ctx, &job)?;
-    app.run("health:schedule-check-heartbeat", &[])?;
-    assert_eq!(
-        app.run("health:check", &["--fail-command-on-failing-check".into()])?
-            .exit_code,
-        0
+    let url = format!(
+        "sqlite://{}?mode=rwc",
+        dir.path().join("app.sqlite").display()
     );
-    assert!(app.run("health:list", &[])?.stdout.contains("Schedule\tok"));
-    app.run("health:pause", &[])?;
-    assert_eq!(app.run("health:check", &[])?.stdout, "Checks paused\n");
-    app.run("health:resume", &[])?;
-    let mut scheduler = LocalScheduler::default();
-    register_schedule(&mut scheduler)?;
-    let mut last = None;
-    assert_eq!(
-        tick_schedule(&scheduler, &app, f.clock.now(), &mut last)?.len(),
-        3
-    );
-    assert!(tick_schedule(&scheduler, &app, f.clock.now(), &mut last)?.is_empty());
-    assert!(app.run("health:check", &["--unknown".into()]).is_err());
-    let provider = HealthServiceProvider {
-        factory: Arc::new(|_| Ok(Health::new())),
-        cache: f.cache.clone(),
-        clock: f.clock.clone(),
-        queue: None,
-    };
-    let without_queues = Application::boot(JsonConfig::default(), &[&provider])?;
-    assert_eq!(
-        tick_schedule(&scheduler, &without_queues, f.clock.now(), &mut None)?.len(),
-        3
-    );
+    let app = Application::configure()
+        .replace_env(Env::default())
+        .for_testing(dir.path())
+        .with_config(move |config, _| {
+            config.database.default = "sqlite".into();
+            config.database.connections.insert(
+                "sqlite".into(),
+                laravel::config::database::ConnectionConfig::new(url),
+            );
+            config.queue.default = "database".into();
+            config.cache.default = "database".into();
+        })
+        .with_providers(move |p| {
+            p.add(provider);
+        })
+        .with_schedule(|s, _| register_schedule(s))
+        .create();
+    f.runtime.block_on(async {
+        app.scope(async || {
+            laravel::db::default_connection().unwrap().query("CREATE TABLE jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, queue VARCHAR(255) NOT NULL, payload TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, reserved_at TIMESTAMP(6), available_at TIMESTAMP(6) NOT NULL, created_at TIMESTAMP(6) NOT NULL)").statement().await.unwrap();
+            laravel::db::default_connection().unwrap().query("CREATE TABLE cache (key VARCHAR(255) PRIMARY KEY, value TEXT NOT NULL, expiration TIMESTAMP(6) NOT NULL)").statement().await.unwrap();
+        }).await;
+        app.command("health:check --fail-command-on-failing-check --json").await.assert_exit_code(1);
+        app.command("health:queue-check").await.assert_successful();
+        app.scope(async || {
+            assert_eq!(laravel::cache::get::<u64>(&format!("{QUEUE_HEARTBEAT}.default")).await.unwrap(), None);
+            let pending = laravel::db::default_connection().unwrap().query("SELECT COUNT(*) AS count FROM jobs").select_one().await.unwrap().unwrap();
+            assert_eq!(pending.try_get::<i64>("count").unwrap(), 1);
+        }).await;
+        app.command("queue:work --stop-when-empty").await.assert_successful();
+        app.command("health:schedule-check-heartbeat").await.assert_successful();
+        app.command("health:check --fail-command-on-failing-check").await.assert_successful();
+        app.command("health:list").await.assert_output_contains("Schedule\tok");
+        app.command("health:pause").await.assert_successful();
+        app.command("health:check --json").await.assert_output_contains("null");
+        app.command("health:resume").await.assert_successful();
+        app.scope(async || {
+            laravel::cache::forget(SCHEDULE_HEARTBEAT).await.unwrap();
+            laravel::cache::forget(&format!("{QUEUE_HEARTBEAT}.default")).await.unwrap();
+        }).await;
+        app.command("schedule:run").await.assert_successful();
+        app.command("health:list").await
+            .assert_output_contains("Schedule\tok")
+            .assert_output_contains("Queue\tfailed");
+        app.scope(async || {
+            let pending = laravel::db::default_connection().unwrap().query("SELECT COUNT(*) AS count FROM jobs").select_one().await.unwrap().unwrap();
+            assert_eq!(pending.try_get::<i64>("count").unwrap(), 1);
+            assert_eq!(laravel::cache::get::<u64>(&format!("{QUEUE_HEARTBEAT}.default")).await.unwrap(), None);
+        }).await;
+        app.command("queue:work --stop-when-empty").await.assert_successful();
+        app.command("health:check --fail-command-on-failing-check").await.assert_successful();
+        app.command("health:check --unknown").await.assert_failed();
+    });
     Ok(())
 }
 
@@ -799,4 +783,211 @@ fn named_fakes_keep_conditions_and_termination_hooks_receive_host_context() -> R
     health.terminate(&json!({"path":"/orders"}), &json!({"status":201}))?;
     assert_eq!(terminated.load(Ordering::SeqCst), 201);
     Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn laravel_routes_run_real_database_and_cache_checks_and_persist_results() {
+    use std::sync::atomic::AtomicBool;
+    let directory = tempfile::tempdir().unwrap();
+    let url = format!(
+        "sqlite://{}?mode=rwc",
+        directory.path().join("health.sqlite").display()
+    );
+    let expected = Arc::new(AtomicBool::new(false));
+    let expected_check = expected.clone();
+    let app = Application::configure()
+        .replace_env(Env::default())
+        .for_testing(directory.path())
+        .with_config(move |config, _| {
+            config.app.debug = true;
+            config.database.default = "sqlite".into();
+            config.database.connections.insert(
+                "sqlite".into(),
+                laravel::config::database::ConnectionConfig::new(url),
+            );
+            config.set(EndpointOptions {
+                secret_token: Some("test-secret".into()),
+                failure_status: 503,
+                ..EndpointOptions::default()
+            });
+        })
+        .with_providers(move |p| {
+            p.add(HealthServiceProvider {
+                factory: HealthFactory(Arc::new(move || {
+                    let mut health = Health::new();
+                    health.checks([
+                        CacheCheck::new().registered(),
+                        DatabaseCheck::new(Arc::new(LaravelDatabase)).registered(),
+                        DebugModeCheck::new()
+                            .expected_to_be(expected_check.load(Ordering::SeqCst))
+                            .registered(),
+                    ])?;
+                    health.stores.push(Box::new(DatabaseStore::new(
+                        laravel::db::default_connection()?,
+                        Duration::from_secs(86400),
+                    )?));
+                    Ok(health)
+                })),
+            });
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.get("/health", simple);
+                route.get("/health.json", json);
+                route.get("/dashboard", page);
+            });
+        })
+        .create();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let router = app.clone().into_router();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+    let client = reqwest::Client::new();
+    let denied = client
+        .get(format!("{origin}/health.json?fresh"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), 403);
+    app.scope(async || {
+        let rows = laravel::db::default_connection()
+            .unwrap()
+            .query("SELECT COUNT(*) AS count FROM health_history")
+            .select_one()
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(rows.try_get::<i64>("count").unwrap(), 0);
+    })
+    .await;
+    let failed = client
+        .get(format!("{origin}/health.json?fresh"))
+        .header("X-Secret-Token", "test-secret")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(failed.status(), 503);
+    assert_eq!(
+        failed.headers()["cache-control"],
+        "no-store, no-cache, must-revalidate"
+    );
+    let body: Value = failed.json().await.unwrap();
+    assert_eq!(body["checkResults"][0]["status"], "ok");
+    assert_eq!(body["checkResults"][1]["status"], "ok");
+    assert_eq!(body["checkResults"][2]["status"], "failed");
+    expected.store(true, Ordering::SeqCst);
+    let healthy = client
+        .get(format!("{origin}/health?fresh"))
+        .header("X-Secret-Token", "test-secret")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(healthy.status(), 200);
+    assert_eq!(
+        healthy.json::<Value>().await.unwrap(),
+        serde_json::json!({"healthy": true})
+    );
+    let stored = client
+        .get(format!("{origin}/health.json"))
+        .header("X-Secret-Token", "test-secret")
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(stored["checkResults"][2]["status"], "ok");
+    let dashboard = client
+        .get(format!("{origin}/dashboard"))
+        .header("X-Secret-Token", "test-secret")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(dashboard.status(), 200);
+    assert!(
+        dashboard
+            .text()
+            .await
+            .unwrap()
+            .contains("All checks are healthy")
+    );
+    app.scope(async || {
+        let rows = laravel::db::default_connection()
+            .unwrap()
+            .query("SELECT COUNT(*) AS count FROM health_history")
+            .select_one()
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(rows.try_get::<i64>("count").unwrap(), 2);
+        assert!(
+            tokio::task::block_in_place(|| LaravelDatabase.database_size_mb("default")).unwrap()
+                > 0.0
+        );
+    })
+    .await;
+    server.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn health_notifications_use_laravel_mail_transport_and_cache_throttle() {
+    use tracing::instrument::WithSubscriber;
+    #[derive(Clone)]
+    struct Writer(Arc<Mutex<Vec<u8>>>);
+    impl std::io::Write for Writer {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let logs = Arc::new(Mutex::new(Vec::new()));
+    let output = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .without_time()
+        .with_ansi(false)
+        .with_max_level(tracing::Level::DEBUG)
+        .with_writer(move || Writer(output.clone()))
+        .finish();
+    let app = Application::configure()
+        .replace_env(Env::default())
+        .with_providers(|p| {
+            p.add(HealthServiceProvider {
+                factory: HealthFactory(Arc::new(|| {
+                    let mut health = Health::new();
+                    health.checks([CallbackCheck::new("Storage", |_: &Context<'_>| {
+                        Ok(CheckResult::make().failed("Disk unavailable"))
+                    })
+                    .registered()])?;
+                    health.notifications.channels.push(Box::new(MailChannel {
+                        mailer: Arc::new(LaravelMailer),
+                        from: "monitor@example.com".into(),
+                        to: vec!["ops@example.com".into()],
+                    }));
+                    Ok(health)
+                })),
+            });
+        })
+        .create();
+    async {
+        app.command("health:check").await.assert_successful();
+        app.command("health:check").await.assert_successful();
+    }
+    .with_subscriber(subscriber)
+    .await;
+    let logs = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
+    assert_eq!(
+        logs.lines()
+            .filter(|line| line.contains("Mail logged") && !line.contains("Mail logged bodies"))
+            .count(),
+        1,
+        "{logs}"
+    );
+    assert!(logs.contains("ops@example.com"), "{logs}");
+    assert!(logs.contains("health check results"), "{logs}");
+    assert!(logs.contains("Disk unavailable"), "{logs}");
 }

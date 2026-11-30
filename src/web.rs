@@ -44,6 +44,7 @@ pub enum Endpoint {
     OhDear,
 }
 
+#[derive(Clone)]
 pub struct EndpointOptions {
     pub secret_token: Option<String>,
     pub oh_dear_secret: Option<String>,
@@ -145,6 +146,74 @@ pub fn handle(
 fn authorized(secret: &str, supplied: Option<&str>) -> bool {
     !secret.is_empty()
         && supplied.is_some_and(|provided| bool::from(secret.as_bytes().ct_eq(provided.as_bytes())))
+}
+
+/// Mount these handlers on Laravel routes. Options live in the application's typed config.
+pub async fn simple(
+    factory: laravel::container::Inject<crate::integration::HealthFactory>,
+    request: laravel::http::Request,
+) -> laravel::Result<laravel::http::Response> {
+    respond(Endpoint::Simple, request, factory).await
+}
+
+pub async fn json(
+    factory: laravel::container::Inject<crate::integration::HealthFactory>,
+    request: laravel::http::Request,
+) -> laravel::Result<laravel::http::Response> {
+    respond(Endpoint::Json, request, factory).await
+}
+
+pub async fn page(
+    factory: laravel::container::Inject<crate::integration::HealthFactory>,
+    request: laravel::http::Request,
+) -> laravel::Result<laravel::http::Response> {
+    respond(Endpoint::Dashboard, request, factory).await
+}
+
+pub async fn oh_dear(
+    factory: laravel::container::Inject<crate::integration::HealthFactory>,
+    request: laravel::http::Request,
+) -> laravel::Result<laravel::http::Response> {
+    respond(Endpoint::OhDear, request, factory).await
+}
+
+async fn respond(
+    endpoint: Endpoint,
+    request: laravel::http::Request,
+    factory: laravel::container::Inject<crate::integration::HealthFactory>,
+) -> laravel::Result<laravel::http::Response> {
+    let input = Request {
+        headers: ["X-Secret-Token", "oh-dear-health-check-secret"]
+            .into_iter()
+            .filter_map(|key| {
+                request
+                    .header(key)
+                    .map(|value| (key.to_owned(), value.to_owned()))
+            })
+            .collect(),
+        fresh: request.uri().query().is_some_and(|query| {
+            query
+                .split('&')
+                .any(|part| part.split('=').next() == Some("fresh"))
+        }),
+    };
+    let config = laravel::config();
+    let options = config.section::<EndpointOptions>();
+    let cache = crate::integration::cache().await?;
+    let response = tokio::task::block_in_place(|| {
+        handle(
+            endpoint,
+            &input,
+            options,
+            &mut (factory.0)()?,
+            &crate::integration::context(&config, &cache),
+        )
+    })?;
+    let mut output = laravel::http::Response::new(response.body).with_status(response.status);
+    for (key, value) in response.headers {
+        output = output.with_header(key, value);
+    }
+    Ok(output)
 }
 
 pub fn escape(value: &str) -> String {

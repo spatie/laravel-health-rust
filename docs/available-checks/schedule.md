@@ -27,12 +27,12 @@ Next, you must schedule `health:schedule-check-heartbeat` to run every minute. W
 ```rust
 use spatie_health::integration::register_schedule;
 
-register_schedule(&mut scheduler)?;
+register_schedule(&mut scheduler);
 ```
 
 ### Running the scheduler
 
-Call `integration::tick_schedule` once per minute if you're using the local scheduler. See [installation](../installation-setup.md) for the provider setup.
+Run Laravel's `schedule:run` once per minute or use `schedule:work`. The package no longer owns a scheduler loop. See [installation](../installation-setup.md) for registration.
 
 ### Customize the cache store
 

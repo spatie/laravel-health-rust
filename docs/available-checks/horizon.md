@@ -3,7 +3,7 @@ title: Horizon
 weight: 13
 ---
 
-This check will make sure Horizon is running. It will report a warning when Horizon is paused, and a failure when Horizon is not running.
+The framework has no Horizon implementation. This check is only for monitoring an external PHP Horizon installation through an application-supplied supervisor probe. It reports a warning when that supervisor is paused, and a failure when it is not running. For Laravel's native queue worker, use `QueueCheck` and the real heartbeat job instead.
 
 ## Usage
 

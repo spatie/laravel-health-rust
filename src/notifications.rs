@@ -73,6 +73,52 @@ pub trait Mailer: Send + Sync {
     fn send(&self, from: &str, to: &[String], subject: &str, text: &str) -> Result<()>;
 }
 
+/// Sends through Laravel's notification mail channel and configured mail transport.
+pub struct LaravelMailer;
+
+pub struct MailRecipient(pub String);
+impl laravel::notification::ReceivesMail for MailRecipient {
+    fn mail_address(&self) -> Option<laravel::mail::Address> {
+        Some(laravel::mail::Address::new(&self.0))
+    }
+}
+
+pub struct HealthMail {
+    pub from: String,
+    pub subject: String,
+    pub text: String,
+}
+impl laravel::notification::Notification<MailRecipient> for HealthMail {
+    type Channels = laravel::notification::Mail;
+}
+impl laravel::notification::ToMail<MailRecipient> for HealthMail {
+    fn mail(&self, _: &MailRecipient) -> laravel::Result<impl laravel::mail::Mailable> {
+        Ok(laravel::mail::Message::new()
+            .from(laravel::mail::Address::new(&self.from))
+            .subject(&self.subject)
+            .text(self.text.clone()))
+    }
+}
+impl Mailer for LaravelMailer {
+    fn send(&self, from: &str, to: &[String], subject: &str, text: &str) -> Result<()> {
+        if to.is_empty() {
+            return Err(crate::Error::Invalid("no notification recipients".into()));
+        }
+        tokio::runtime::Handle::current().block_on(async {
+            for address in to {
+                laravel::notification::to(&MailRecipient(address.clone()))
+                    .send(HealthMail {
+                        from: from.into(),
+                        subject: subject.into(),
+                        text: text.into(),
+                    })
+                    .await?;
+            }
+            Ok(())
+        })
+    }
+}
+
 pub struct MailChannel {
     pub mailer: Arc<dyn Mailer>,
     pub from: String,

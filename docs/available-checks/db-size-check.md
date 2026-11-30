@@ -3,7 +3,7 @@ title: DB size
 weight: 8
 ---
 
-This check makes sure that your database is not too big. This check supports MySQL and Postgres.
+This check makes sure that your database is not too big. `LaravelDatabase` supports SQLite size queries through Laravel's connection. The optional external SQL client supports MySQL and PostgreSQL.
 
 If the database reaches the specified maximum, this check will fail.
 

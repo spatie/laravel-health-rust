@@ -10,13 +10,13 @@ You can install the package using a local path dependency:
 spatie-health = { path = "../health-rust" }
 ```
 
-Enable `service-clients` to use the supplied SQL, Redis, SMTP or Reverb clients. Enable `standalone` to use the `rust-health` command.
+Requires Rust 1.99+. The package depends on the published `laravel-rust` 0.1.0 framework. Enable `service-clients` for optional external SQL, Redis, SMTP or Reverb probes. The `rust-health` sample binary uses Laravel's console and server without an extra feature.
 
 ## Configuring the package
 
 You can configure checks, result stores and notifications on your `Health` instance.
 
-Examples use your application's adapters: `database`, `redis`, `supervisor`, `broadcaster`, `backups` and `mailer`. Supply the adapter for the service you want to check. Async hosts must run blocking checks and service clients on a blocking worker. Scheduler polling, queue persistence and process supervision belong to the host; registration does not start a background daemon.
+Examples use your application's probes: `database`, `redis`, `supervisor`, `broadcaster`, `backups` and `mailer`. Use `checks::LaravelDatabase` for the framework database and `notifications::LaravelMailer` for framework notifications. External services can supply their own diagnostic probes. Laravel commands and routes run blocking checks inside `block_in_place`; direct callers must do the same inside a multithread runtime and application scope.
 
 ```rust
 use spatie_health::{Check, Health, checks::UsedDiskSpaceCheck, stores::JsonFileStore};
@@ -27,11 +27,13 @@ health.stores.push(Box::new(JsonFileStore("health.json".into())));
 health.notifications.enabled = true;
 ```
 
-Register `HealthServiceProvider` to make the health commands available in your application. The [complete example](https://github.com/spatie/laravel-health-rust/blob/main/examples/framework.rs) shows how to supply your checks, cache and clock.
+Register `HealthServiceProvider { factory: HealthFactory(Arc::new(|| { /* build Health */ })) }` with `Application::configure().with_providers(...)`. The [complete example](https://github.com/spatie/laravel-health-rust/blob/main/examples/framework.rs) boots the real framework and runs a command. The factory runs in application context, so it can resolve `laravel::db::default_connection()` and construct stores using the application's services.
 
 ## Migrating the database
 
 This package can store health check results [in various ways](storing-results/general.md). When using `DatabaseStore`, the check results will be stored in the database. Its constructor creates the `health_history` table automatically.
+
+Laravel's database cache and queue need their own framework tables. Add migrations using `laravel::cache::tables!()` and `laravel::queue::tables!()`, then run the application's migrations. Set `CACHE_STORE=database` and `QUEUE_CONNECTION=database` with a configured SQLite connection for a shared local setup. The package does not create framework-owned tables.
 
 No database setup is necessary when using `JsonFileStore`.
 
@@ -42,10 +44,10 @@ If you want to let your application send notifications when something is wrong, 
 ```rust
 use spatie_health::integration::register_schedule;
 
-register_schedule(&mut scheduler)?;
+register_schedule(&mut scheduler);
 ```
 
-Your scheduler must execute the registered commands. Call `tick_schedule` once per minute when using the local scheduler.
+Register these tasks with `.with_schedule(|schedule, _| register_schedule(schedule))`. Run Laravel's `schedule:run` every minute, or use its `schedule:work` process. Use a shared Laravel database or Redis cache for separate command and worker processes; the default memory cache is process-local.
 
 ## Running the checks by sending HTTP requests
 

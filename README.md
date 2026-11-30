@@ -15,14 +15,20 @@ We highly appreciate you sending us a postcard from your hometown, mentioning wh
 
 ## Installation
 
-Requires Rust 1.89 or newer, edition 2024, and a C compiler for bundled SQLite. This private package is not published on crates.io. Use a local path dependency:
+Requires Rust 1.99 or newer, edition 2024, and a C compiler for SQLite. This private package is not published on crates.io. Use a local path dependency:
 
 ```toml
 [dependencies]
 spatie-health = { path = "../laravel-health-rust" }
 ```
 
-The repository includes its framework contracts and development runtime in `framework/`.
+The package uses the published `laravel-rust` 0.1.0 framework. There is no bundled substitute framework. Keep this repository and its documentation private.
+
+Register `integration::HealthServiceProvider` on `laravel::Application`, supplying a `HealthFactory` that builds your checks and stores. The [working application example](examples/framework.rs) runs a health command through Laravel. The sample `rust-health` binary uses Laravel's console and HTTP server.
+
+Commands, heartbeat jobs and scheduling use Laravel's own services. `DatabaseStore` uses a real SQLite connection, `CacheStore` uses a Laravel cache repository, and `notifications::LaravelMailer` sends through Laravel's notification mail channel. Mount `web::simple`, `web::json`, `web::page` or `web::oh_dear` on your routes. Set endpoint options with `config.set(web::EndpointOptions { .. })`.
+
+Health probes remain synchronous because several inspect filesystems or use blocking network clients. Framework commands and routes run them in `tokio::task::block_in_place` on a multithread runtime. If you call `Health::run` directly, use the same boundary inside an application scope. `integration::Cache` only bridges synchronous probes to a real async Laravel repository; it implements no storage or expiry logic.
 
 ## Usage
 

@@ -12,7 +12,6 @@ pub mod web;
 pub use engine::{
     Check, CheckResult, Context, Health, RegisteredCheck, RunOptions, Snapshot, Status,
 };
-pub use spatie_laravel_contracts as contracts;
 
 #[cfg(doctest)]
 include!(concat!(env!("OUT_DIR"), "/guides.rs"));
@@ -23,8 +22,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     #[error("invalid configuration: {0}")]
     Invalid(String),
-    #[error(transparent)]
-    Framework(#[from] contracts::Error),
+    #[error("{0}")]
+    Framework(laravel::Error),
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error(transparent)]
@@ -33,4 +32,10 @@ pub enum Error {
     Http(#[from] reqwest::Error),
     #[error("notification delivery: {0}")]
     Delivery(String),
+}
+
+impl From<laravel::Error> for Error {
+    fn from(error: laravel::Error) -> Self {
+        Self::Framework(error)
+    }
 }

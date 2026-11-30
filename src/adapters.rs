@@ -2,7 +2,7 @@
 use crate::{
     Error, Result,
     checks::{Broadcaster, DatabaseDiagnostics, RedisDiagnostics},
-    contracts::Clock,
+    integration::Clock,
     notifications::Mailer,
 };
 use hmac::{Hmac, Mac};

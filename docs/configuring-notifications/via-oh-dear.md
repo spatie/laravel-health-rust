@@ -13,7 +13,7 @@ Using this package, you can register a protected endpoint where the application 
 
 Oh Dear will send an HTTP request to your application to a specific endpoint to get health checks. Your application should respond with JSON containing the result of health checks.
 
-Use `Endpoint::OhDear` in your router and configure the secret from Oh Dear's application health settings.
+Mount `spatie_health::web::oh_dear` on a Laravel route and set `EndpointOptions` in `.with_config(...)` using `config.set(options)`. Configure the secret from Oh Dear's application health settings.
 
 ```rust
 use spatie_health::web::EndpointOptions;
@@ -25,7 +25,7 @@ let options = EndpointOptions {
 };
 ```
 
-Requests must include the `oh-dear-health-check-secret` header. The standalone HTTP host serves this endpoint at `/oh-dear-health-check-results`.
+Requests must include the `oh-dear-health-check-secret` header. The sample Laravel application serves this endpoint at `/oh-dear-health-check-results`.
 
 ## Adding health checks
 

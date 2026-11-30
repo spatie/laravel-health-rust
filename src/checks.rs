@@ -55,11 +55,7 @@ impl Check for DebugModeCheck {
         "DebugMode"
     }
     fn run(&self, ctx: &Context<'_>) -> Result<CheckResult> {
-        let actual = ctx
-            .config
-            .get("app.debug")
-            .and_then(|v| v.as_bool())
-            .ok_or_else(|| Error::Invalid("app.debug must be a boolean".into()))?;
+        let actual = ctx.config.app.debug;
         let result = CheckResult::make()
             .meta(json!({"actual":actual, "expected":self.expected}))
             .short_summary(actual.to_string());
@@ -99,11 +95,7 @@ impl Check for EnvironmentCheck {
         "Environment"
     }
     fn run(&self, ctx: &Context<'_>) -> Result<CheckResult> {
-        let actual = ctx
-            .config
-            .get("app.env")
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .ok_or_else(|| Error::Invalid("app.env must be a string".into()))?;
+        let actual = ctx.config.app.env.to_string();
         let result = CheckResult::make()
             .meta(json!({"actual": actual, "expected":self.expected}))
             .short_summary(&actual);
@@ -144,18 +136,10 @@ impl Check for OptimizedAppCheck {
     fn default_name(&self) -> &'static str {
         "OptimizedApp"
     }
-    fn run(&self, ctx: &Context<'_>) -> Result<CheckResult> {
-        let checks = if self.checks.is_empty() {
-            &["config", "routes", "events"][..]
-        } else {
-            &self.checks
-        };
-        for item in checks {
-            if ctx.config.get(&format!("app.optimized.{item}")) != Some(json!(true)) {
-                return Ok(CheckResult::make().failed(format!("{item} are not cached")));
-            }
-        }
-        Ok(CheckResult::make())
+    fn run(&self, _ctx: &Context<'_>) -> Result<CheckResult> {
+        Err(Error::Invalid(
+            "Laravel 0.1.0 does not expose PHP-style config, route or event cache status".into(),
+        ))
     }
 }
 
@@ -199,6 +183,45 @@ pub trait DatabaseDiagnostics: Send + Sync {
     fn database_size_mb(&self, connection: &str) -> Result<f64>;
     fn table_size_mb(&self, connection: &str, table: &str) -> Result<f64>;
     fn connection_count(&self, connection: &str) -> Result<u64>;
+}
+
+/// Diagnostics using the application's Laravel database manager.
+#[derive(Default)]
+pub struct LaravelDatabase;
+
+impl LaravelDatabase {
+    fn connection(name: &str) -> Result<laravel::db::AnyConnection> {
+        Ok(if name == "default" {
+            laravel::db::default_connection()?
+        } else {
+            laravel::db::connection(name)?
+        })
+    }
+}
+
+impl DatabaseDiagnostics for LaravelDatabase {
+    fn ping(&self, connection: &str) -> Result<()> {
+        tokio::runtime::Handle::current()
+            .block_on(Self::connection(connection)?.query("SELECT 1").select())?;
+        Ok(())
+    }
+    fn database_size_mb(&self, connection: &str) -> Result<f64> {
+        let connection = Self::connection(connection)?;
+        if connection.driver() != laravel::db::Driver::Sqlite {
+            return Err(Error::Invalid(
+                "LaravelDatabase size diagnostics currently require SQLite".into(),
+            ));
+        }
+        let bytes = tokio::runtime::Handle::current().block_on(connection.query("SELECT page_count * page_size AS bytes FROM pragma_page_count(), pragma_page_size()").select_one())?
+            .ok_or_else(|| Error::Invalid("SQLite did not return its size".into()))?.try_get::<i64>("bytes")?;
+        Ok(bytes as f64 / 1024.0 / 1024.0)
+    }
+    fn table_size_mb(&self, _: &str, _: &str) -> Result<f64> {
+        Err(Error::Invalid("LaravelDatabase does not expose portable per-table sizes; supply database-specific diagnostics".into()))
+    }
+    fn connection_count(&self, _: &str) -> Result<u64> {
+        Err(Error::Invalid("LaravelDatabase does not expose server connection counts; supply database-specific diagnostics".into()))
+    }
 }
 
 pub struct DatabaseCheck {

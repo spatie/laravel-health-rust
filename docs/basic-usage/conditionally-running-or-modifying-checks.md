@@ -13,7 +13,7 @@ use spatie_health::{Check, Health, checks::{DebugModeCheck, RedisCheck}};
 let mut health = Health::new();
 health.checks([
     DebugModeCheck::new().registered()
-        .unless(|ctx| ctx.config.get("app.env") == Some(serde_json::json!("local"))),
+        .unless(|ctx| ctx.config.app.env.is_local()),
     RedisCheck::new(redis).registered()
         .only_if(move |_| some_heavy_service.should_check_health()),
 ])?;
@@ -29,7 +29,7 @@ You may find yourself repeating conditions for multiple checks. To avoid that, y
 use spatie_health::{Check, Context, Health, checks::DebugModeCheck};
 
 let if_environment = |env: &'static str| {
-    move |ctx: &Context<'_>| ctx.config.get("app.env") == Some(serde_json::json!(env))
+    move |ctx: &Context<'_>| ctx.config.app.env.to_string() == env
 };
 
 let mut health = Health::new();
@@ -48,7 +48,7 @@ use spatie_health::{Check, Health, checks::DebugModeCheck};
 let mut health = Health::new();
 health.checks([
     DebugModeCheck::new().registered()
-        .unless(|ctx| ctx.config.get("app.env") == Some(serde_json::json!("local")))
+        .unless(|ctx| ctx.config.app.env.is_local())
         .only_if(move |_| some_heavy_service.should_check_health()),
 ])?;
 ```
@@ -62,7 +62,7 @@ use spatie_health::{Check, Health, checks::RedisMemoryUsageCheck};
 
 let mut check = RedisMemoryUsageCheck::new(redis);
 check.fail_when_above_mb = 1000.0;
-if context.config.get("app.env") == Some(serde_json::json!("local")) {
+if context.config.app.env.is_local() {
     check.fail_when_above_mb = 200.0;
 }
 

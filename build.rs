@@ -35,7 +35,7 @@ fn main() {
                 for setup in include_str!("tests/support/docs.rs").lines() {
                     executable.push_str(&format!("# {setup}\n"));
                 }
-                executable.push_str("# fn main() -> Result<(), Box<dyn std::error::Error>> {\n");
+                executable.push_str("# fn main() -> laravel::Result<()> {\n");
                 for setup in DOC_SETUP.lines() {
                     executable.push_str(&format!("# {setup}\n"));
                 }
@@ -51,7 +51,7 @@ fn main() {
                             executable.push_str(&format!("# {check}.run(&context)?;\n"));
                         }
                     }
-                    executable.push_str("# Ok(())\n# }\n");
+                    executable.push_str("# Ok(())\n# })))\n# }\n");
                     rust = false;
                 }
                 if rust {
@@ -72,6 +72,14 @@ fn main() {
 }
 
 const DOC_SETUP: &str = r#"
+let runtime = tokio::runtime::Runtime::new()?;
+let directory = tempfile::tempdir()?;
+let app = laravel::Application::configure().replace_env(laravel::config::Env::default()).for_testing(directory.path())
+    .with_config(|config, _| {
+        config.database.default = "sqlite".into();
+        config.database.connections.insert("sqlite".into(), laravel::config::database::ConnectionConfig::new("sqlite::memory:"));
+    }).create();
+runtime.block_on(app.scope(async || tokio::task::block_in_place(|| -> laravel::Result<()> {
 let database = std::sync::Arc::new(DocServices);
 let redis = std::sync::Arc::new(DocServices);
 let supervisor = std::sync::Arc::new(DocServices);
@@ -79,20 +87,16 @@ let broadcaster = std::sync::Arc::new(DocServices);
 let backups = std::sync::Arc::new(DocServices);
 let mailer = std::sync::Arc::new(DocServices);
 let some_heavy_service = DocServices;
-let cache = std::sync::Arc::new(spatie_laravel_standin::adapters::MemoryCache::default());
-let disk = Box::new(spatie_laravel_standin::adapters::MemoryDisk::default());
-let config = spatie_laravel_standin::JsonConfig::default();
+let cache = std::sync::Arc::new(spatie_health::integration::Cache::new(laravel::cache::manager().default_store()?)?);
+let disk = laravel::storage::default_disk()?;
+let config = laravel::config();
 let context = spatie_health::Context {
     config: &config,
     cache: cache.as_ref(),
     clock: &spatie_health::integration::SystemClock,
 };
 let request = spatie_health::web::Request::default();
-let job = spatie_laravel_contracts::Job {
-    name: "health.heartbeat".into(),
-    payload: serde_json::json!({"cache_key": "health:queue:default"}),
-};
-let mut scheduler = spatie_laravel_standin::adapters::LocalScheduler::default();
+let mut scheduler = laravel::schedule::Schedule::default();
 let mut health = spatie_health::Health::new();
 let flare_api_token = "example-token";
 let flare_project_id = 123;

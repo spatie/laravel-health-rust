@@ -1,22 +1,27 @@
-#![cfg(feature = "standalone")]
-
-use serde_json::{Value, json};
+use serde_json::Value;
 #[cfg(feature = "service-clients")]
-use spatie_health::contracts::Clock;
+use spatie_health::integration::Clock;
 use spatie_health::{checks::*, integration::SystemClock, notifications::*, *};
-use spatie_laravel_standin::{JsonConfig, adapters::MemoryCache};
 #[cfg(feature = "service-clients")]
 use std::sync::Arc;
 use std::time::Duration;
 
 fn with_context<T>(run: impl FnOnce(&Context<'_>) -> T) -> T {
-    let config = JsonConfig::default();
-    let cache = MemoryCache::default();
-    run(&Context {
-        config: &config,
-        cache: &cache,
-        clock: &SystemClock,
-    })
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let app = laravel::Application::configure()
+        .replace_env(laravel::config::Env::default())
+        .create();
+    runtime.block_on(app.scope(async || {
+        let cache =
+            integration::Cache::new(laravel::cache::manager().default_store().unwrap()).unwrap();
+        tokio::task::block_in_place(|| {
+            run(&Context {
+                config: app.config(),
+                cache: &cache,
+                clock: &SystemClock,
+            })
+        })
+    }))
 }
 
 type RecordedRequest = (String, String, String);
@@ -220,19 +225,13 @@ fn reverb_authentication_matches_known_hmac_signature() -> Result<()> {
 }
 
 #[test]
-fn cli_processes_share_durable_results_and_pause_state() -> Result<()> {
+fn cli_processes_share_durable_results() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    let path = dir.path().join("config.json");
-    std::fs::write(
-        &path,
-        serde_json::to_vec(
-            &json!({"app":{"debug":true,"env":"staging"},"health":{"state_dir":dir.path().join("state"),"checks":["debug","environment"]}}),
-        )?,
-    )?;
     let run = |args: &[&str]| {
         std::process::Command::new(env!("CARGO_BIN_EXE_rust-health"))
-            .arg("--config")
-            .arg(&path)
+            .current_dir(dir.path())
+            .env("APP_DEBUG", "true")
+            .env("APP_ENV", "staging")
             .args(args)
             .output()
             .unwrap()
@@ -242,10 +241,6 @@ fn cli_processes_share_durable_results_and_pause_state() -> Result<()> {
     let body: Value = serde_json::from_slice(&failed.stdout)?;
     assert_eq!(body["checkResults"][0]["status"], "failed");
     assert!(String::from_utf8_lossy(&run(&["health:list"]).stdout).contains("failed"));
-    assert!(run(&["health:pause"]).status.success());
-    assert_eq!(run(&["health:check", "--json"]).stdout, b"null\n");
-    assert!(run(&["health:resume"]).status.success());
-    assert_ne!(run(&["health:check", "--json"]).stdout, b"null\n");
     assert_eq!(run(&["health:check", "--unknown"]).status.code(), Some(2));
     Ok(())
 }
