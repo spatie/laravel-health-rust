@@ -19,12 +19,12 @@ Requires Rust 1.99 or newer, edition 2024, and a C compiler for SQLite. This pri
 
 ```toml
 [dependencies]
-spatie-health = { path = "../laravel-health-rust" }
+spatie-laravel-health = { path = "../laravel-health-rust" }
 ```
 
 The package uses the published `laravel-rust` 0.1.0 framework. There is no bundled substitute framework. Keep this repository and its documentation private.
 
-Register `integration::HealthServiceProvider` on `laravel::Application`, supplying a `HealthFactory` that builds your checks and stores. The [working application example](examples/framework.rs) runs a health command through Laravel. The sample `rust-health` binary uses Laravel's console and HTTP server.
+Register `integration::service_provider(factory)` on `laravel::Application`, supplying a `HealthFactory` that builds your checks and stores. The [working application example](examples/framework.rs) runs a health command through Laravel. The sample `rust-health` binary uses Laravel's console and HTTP server.
 
 Commands, heartbeat jobs and scheduling use Laravel's own services. `DatabaseStore` uses a real SQLite connection, `CacheStore` uses a Laravel cache repository, and `notifications::LaravelMailer` sends through Laravel's notification mail channel. Mount `web::simple`, `web::json`, `web::page` or `web::oh_dear` on your routes. Set endpoint options with `config.set(web::EndpointOptions { .. })`.
 

@@ -7,7 +7,7 @@ You can install the package using a local path dependency:
 
 ```toml
 [dependencies]
-spatie-health = { path = "../health-rust" }
+spatie-laravel-health = { path = "../laravel-health-rust" }
 ```
 
 Requires Rust 1.99+. The package depends on the published `laravel-rust` 0.1.0 framework. Enable `service-clients` for optional external SQL, Redis, SMTP or Reverb probes. The `rust-health` sample binary uses Laravel's console and server without an extra feature.
@@ -27,7 +27,7 @@ health.stores.push(Box::new(JsonFileStore("health.json".into())));
 health.notifications.enabled = true;
 ```
 
-Register `HealthServiceProvider { factory: HealthFactory(Arc::new(|| { /* build Health */ })) }` with `Application::configure().with_providers(...)`. The [complete example](https://github.com/spatie/laravel-health-rust/blob/main/examples/framework.rs) boots the real framework and runs a command. The factory runs in application context, so it can resolve `laravel::db::default_connection()` and construct stores using the application's services.
+Register `integration::service_provider(HealthFactory(Arc::new(|| { /* build Health */ })))` with `Application::configure().with_providers(...)`. The provider uses `spatie-laravel-package-tools` for endpoint defaults, the factory binding and console commands. The [complete example](https://github.com/spatie/laravel-health-rust/blob/main/examples/framework.rs) boots the real framework and runs a command. The factory runs in application context, so it can resolve `laravel::db::default_connection()` and construct stores using the application's services. Scheduling and routes remain application-owned and opt-in.
 
 ## Migrating the database
 

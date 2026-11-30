@@ -5,7 +5,7 @@ The bundled substitute framework has been removed. Do not publish this package o
 
 ## Real framework services
 
-- `HealthServiceProvider` registers six Laravel console commands and the application's `HealthFactory`.
+- `integration::service_provider(factory)` registers six Laravel console commands and the application's `HealthFactory` through package tools.
 - `register_schedule` adds scheduler heartbeat, queue dispatch and health commands to Laravel's schedule.
   Run `schedule:run` every minute or use `schedule:work`; registration starts no background processes.
 - `HeartbeatJob` uses Laravel's queue serialization, dispatch and worker. Dispatch alone does not mark a queue healthy.

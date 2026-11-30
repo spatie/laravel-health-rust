@@ -3731,7 +3731,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "spatie-health"
+name = "spatie-laravel-health"
 version = "0.1.0"
 dependencies = [
  "axum",
@@ -3749,6 +3749,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "spatie-laravel-package-tools",
  "sqlx-core 0.8.6",
  "sqlx-postgres 0.8.6",
  "subtle",
@@ -3758,6 +3759,14 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "spatie-laravel-package-tools"
+version = "0.1.0"
+source = "git+https://github.com/spatie/laravel-package-tools-rust?rev=09feff2a23651bc4c98242213f5f99f5763817a8#09feff2a23651bc4c98242213f5f99f5763817a8"
+dependencies = [
+ "laravel-rust",
 ]
 
 [[package]]
