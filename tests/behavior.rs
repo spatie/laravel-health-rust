@@ -487,18 +487,16 @@ fn fresh_list_uses_unstored_results_and_keeps_the_previous_snapshot() -> Result<
     let path = dir.path().join("results.json");
     JsonFileStore(path.clone()).save(&snapshot(Status::Ok, 100))?;
     let stored_path = path.clone();
-    let provider = HealthServiceProvider {
-        factory: HealthFactory(Arc::new(move || {
-            let mut health = Health::new();
-            health.checks([EnvironmentCheck::new()
-                .expect_environment("staging")
-                .registered()])?;
-            health
-                .stores
-                .push(Box::new(JsonFileStore(stored_path.clone())));
-            Ok(health)
-        })),
-    };
+    let provider = service_provider(HealthFactory(Arc::new(move || {
+        let mut health = Health::new();
+        health.checks([EnvironmentCheck::new()
+            .expect_environment("staging")
+            .registered()])?;
+        health
+            .stores
+            .push(Box::new(JsonFileStore(stored_path.clone())));
+        Ok(health)
+    })));
     let app = Application::configure()
         .replace_env(Env::default())
         .with_providers(move |p| {
@@ -521,17 +519,15 @@ fn provider_commands_schedule_and_worker_use_real_framework() -> Result<()> {
     let f = Fixture::new();
     let dir = tempfile::tempdir()?;
     let result_path = dir.path().join("results.json");
-    let provider = HealthServiceProvider {
-        factory: HealthFactory(Arc::new(move || {
-            let mut h = Health::new();
-            h.checks([
-                ScheduleCheck::new().registered(),
-                QueueCheck::new().registered(),
-            ])?;
-            h.stores.push(Box::new(JsonFileStore(result_path.clone())));
-            Ok(h)
-        })),
-    };
+    let provider = service_provider(HealthFactory(Arc::new(move || {
+        let mut h = Health::new();
+        h.checks([
+            ScheduleCheck::new().registered(),
+            QueueCheck::new().registered(),
+        ])?;
+        h.stores.push(Box::new(JsonFileStore(result_path.clone())));
+        Ok(h)
+    })));
     let url = format!(
         "sqlite://{}?mode=rwc",
         dir.path().join("app.sqlite").display()
@@ -812,23 +808,21 @@ async fn laravel_routes_run_real_database_and_cache_checks_and_persist_results()
             });
         })
         .with_providers(move |p| {
-            p.add(HealthServiceProvider {
-                factory: HealthFactory(Arc::new(move || {
-                    let mut health = Health::new();
-                    health.checks([
-                        CacheCheck::new().registered(),
-                        DatabaseCheck::new(Arc::new(LaravelDatabase)).registered(),
-                        DebugModeCheck::new()
-                            .expected_to_be(expected_check.load(Ordering::SeqCst))
-                            .registered(),
-                    ])?;
-                    health.stores.push(Box::new(DatabaseStore::new(
-                        laravel::db::default_connection()?,
-                        Duration::from_secs(86400),
-                    )?));
-                    Ok(health)
-                })),
-            });
+            p.add(service_provider(HealthFactory(Arc::new(move || {
+                let mut health = Health::new();
+                health.checks([
+                    CacheCheck::new().registered(),
+                    DatabaseCheck::new(Arc::new(LaravelDatabase)).registered(),
+                    DebugModeCheck::new()
+                        .expected_to_be(expected_check.load(Ordering::SeqCst))
+                        .registered(),
+                ])?;
+                health.stores.push(Box::new(DatabaseStore::new(
+                    laravel::db::default_connection()?,
+                    Duration::from_secs(86400),
+                )?));
+                Ok(health)
+            }))));
         })
         .with_routing(|routing, _| {
             routing.web(|route| {
@@ -956,21 +950,19 @@ async fn health_notifications_use_laravel_mail_transport_and_cache_throttle() {
     let app = Application::configure()
         .replace_env(Env::default())
         .with_providers(|p| {
-            p.add(HealthServiceProvider {
-                factory: HealthFactory(Arc::new(|| {
-                    let mut health = Health::new();
-                    health.checks([CallbackCheck::new("Storage", |_: &Context<'_>| {
-                        Ok(CheckResult::make().failed("Disk unavailable"))
-                    })
-                    .registered()])?;
-                    health.notifications.channels.push(Box::new(MailChannel {
-                        mailer: Arc::new(LaravelMailer),
-                        from: "monitor@example.com".into(),
-                        to: vec!["ops@example.com".into()],
-                    }));
-                    Ok(health)
-                })),
-            });
+            p.add(service_provider(HealthFactory(Arc::new(|| {
+                let mut health = Health::new();
+                health.checks([CallbackCheck::new("Storage", |_: &Context<'_>| {
+                    Ok(CheckResult::make().failed("Disk unavailable"))
+                })
+                .registered()])?;
+                health.notifications.channels.push(Box::new(MailChannel {
+                    mailer: Arc::new(LaravelMailer),
+                    from: "monitor@example.com".into(),
+                    to: vec!["ops@example.com".into()],
+                }));
+                Ok(health)
+            }))));
         })
         .create();
     async {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Rename the Cargo package to `spatie-laravel-health`, keeping the `spatie_health` library name.
+- Register endpoint defaults, commands and the factory through `integration::service_provider(factory)` and package tools.
 - Fresh health listings use the current run even when result storage is disabled.
 - Replaced the bundled framework with published `laravel-rust` 0.1.0 services for database, cache, queue, scheduling, mail notifications, console and routing.
 - Health-check runner, result stores and framework command provider.

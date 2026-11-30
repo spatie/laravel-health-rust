@@ -4,12 +4,13 @@ use laravel::{
     cache::Repository,
     config::Config,
     console::{Console, clap},
-    container::{Inject, Registrar},
+    container::Inject,
     foundation::ServiceProvider,
     queue::{self, Queueable},
     schedule::Schedule,
 };
 use serde_json::Value;
+use spatie_package_tools::Package;
 use std::{future::Future, sync::Arc, time::Duration};
 
 pub trait Clock: Send + Sync {
@@ -62,24 +63,19 @@ impl Cache {
 #[derive(Clone)]
 pub struct HealthFactory(pub Arc<dyn Fn() -> Result<Health> + Send + Sync>);
 
-pub struct HealthServiceProvider {
-    pub factory: HealthFactory,
-}
-
-impl ServiceProvider for HealthServiceProvider {
-    fn config(&self, config: &mut Config, _env: &laravel::config::Env) {
-        config.set(crate::web::EndpointOptions::default());
-    }
-    fn register(&self, app: &mut Registrar) {
-        app.instance(self.factory.clone());
-        app.commands()
-            .add::<CheckCommand>()
-            .add::<ListCommand>()
-            .add::<PauseCommand>()
-            .add::<ResumeCommand>()
-            .add::<QueueCommand>()
-            .add::<ScheduleCommand>();
-    }
+/// Register endpoint defaults, the application-owned health factory and commands.
+pub fn service_provider(factory: HealthFactory) -> impl ServiceProvider {
+    Package::new("health")
+        .config_defaults(crate::web::EndpointOptions::default())
+        .command::<CheckCommand>()
+        .command::<ListCommand>()
+        .command::<PauseCommand>()
+        .command::<ResumeCommand>()
+        .command::<QueueCommand>()
+        .command::<ScheduleCommand>()
+        .register(move |app| {
+            app.instance(factory.clone());
+        })
 }
 
 pub fn register_schedule(schedule: &mut Schedule) {
