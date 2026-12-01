@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.1.2
+
+- Render the native dashboard through the embedded `health::dashboard` view and serve its embedded stylesheet with Laravel's vendor asset support. Applications can override either resource.
+- Require an application HTML engine for `web::page`; keep MiniJinja development-only and retain the self-contained standalone dashboard renderer.
+- Preserve Laravel's generated application key and isolated defaults in integration tests and the framework example; use Package Tools 0.1.2.
+
 ## 0.1.1
 
 - Make database drivers opt-in, with SQLite enabled only for development tests.

@@ -2,7 +2,7 @@
 //! command, events, backup, notifications and result-store suites.
 use laravel::{
     Application,
-    config::{Env, database::ConnectionConfig},
+    config::database::ConnectionConfig,
     db::sqlx::sqlite::SqliteConnectOptions,
     testing::{MakesConsoleRequests, MakesHttpRequests, RunsJobs},
 };
@@ -23,16 +23,12 @@ fn application() -> Application {
 fn builder() -> laravel::foundation::ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
-        .replace_env(Env::from_iter([
-            ("APP_ENV", "testing"),
-            (
-                "APP_KEY",
-                "base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-            ),
+        .with_envs([
+            ("APP_DEBUG", "false"),
             ("HEALTH_NOTIFICATIONS_ENABLED", "false"),
             ("HEALTH_SECRET_TOKEN", "monitor"),
             ("HEALTH_JSON_RESULTS_FAILURE_STATUS", "503"),
-        ]))
+        ])
         .with_config(|config, _| {
             // refresh_database serializes these options; SQLx rejects Windows backslashes.
             let mut database = ConnectionConfig::sqlite(
@@ -88,6 +84,71 @@ fn builder() -> laravel::foundation::ApplicationBuilder {
             });
         })
         .refresh_database()
+}
+
+#[laravel::test]
+async fn dashboard_views_and_assets_support_application_overrides() {
+    let root = tempfile::tempdir().unwrap();
+    let configure = || {
+        Application::configure()
+            .for_testing(root.path())
+            .with_providers(|providers| {
+                providers.add(service_provider(HealthFactory(Arc::new(|| {
+                    let mut health = Health::new();
+                    health.checks([CallbackCheck::new("Cache", |_: &Context<'_>| {
+                        Ok(CheckResult::make().failed("<script>offline</script>"))
+                    })
+                    .registered()])?;
+                    Ok(health)
+                }))));
+            })
+            .with_config(|config, _| {
+                let options = config.section_mut::<web::EndpointOptions>();
+                options.application = "<Acme>".into();
+                options.theme = web::Theme::Dark;
+            })
+            .with_routing(|routing, _| {
+                routing.web(|route| {
+                    route.get("/health", web::page);
+                });
+            })
+    };
+    let app = configure().create();
+    app.get("/health?fresh")
+        .await
+        .assert_ok()
+        .assert_see("1 check needs attention")
+        .assert_see("data-theme=\"dark\"")
+        .assert_see("&lt;Acme&gt;")
+        .assert_see("&lt;script&gt;offline&lt;/script&gt;")
+        .assert_see("<strong>failed</strong>")
+        .assert_dont_see_html("<script>");
+    app.get("/vendor/health/dashboard.css")
+        .await
+        .assert_ok()
+        .assert_header("content-type", "text/css");
+    let views = root.path().join("resources/views/vendor/health");
+    let assets = root.path().join("public/vendor/health");
+    std::fs::create_dir_all(&views).unwrap();
+    std::fs::create_dir_all(&assets).unwrap();
+    std::fs::write(
+        views.join("dashboard.html"),
+        "<h1>{{ application }}</h1><p>{{ heading }}</p>{{ results[0].notificationMessage }}",
+    )
+    .unwrap();
+    std::fs::write(assets.join("dashboard.css"), "body { color: red; }").unwrap();
+    let app = configure().create();
+    app.get("/health?fresh")
+        .await
+        .assert_ok()
+        .assert_see("<h1>&lt;Acme&gt;</h1>")
+        .assert_see("<p>1 check needs attention</p>")
+        .assert_see("&lt;script&gt;offline&lt;/script&gt;")
+        .assert_dont_see("wordmark");
+    app.get("/vendor/health/dashboard.css")
+        .await
+        .assert_ok()
+        .assert_see("body { color: red; }");
 }
 
 #[laravel::test(app = application)]
@@ -190,7 +251,7 @@ impl CustomHeartbeat {
 
 fn custom_jobs() -> Application {
     Application::configure()
-        .replace_env(Env::default())
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_providers(|providers| {
             providers.add(service_provider(HealthFactory(Arc::new(|| {
                 let mut health = Health::new();
@@ -379,6 +440,7 @@ async fn backups_and_result_files_use_laravel_storage_fakes(app: Application) {
 
 fn default_queue() -> Application {
     builder()
+        .with_env("QUEUE_CONNECTION", "database")
         .with_config(|config, _| {
             config.queue.add_connection(
                 "database",
@@ -431,19 +493,14 @@ async fn default_queue_follows_framework_config_and_fresh_results_need_no_store(
 
 fn configured_notifications() -> Application {
     builder()
-        .replace_env(Env::from_iter([
-            ("APP_ENV", "testing"),
-            (
-                "APP_KEY",
-                "base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-            ),
+        .with_envs([
             ("HEALTH_NOTIFICATIONS_ENABLED", "true"),
             ("HEALTH_NOTIFICATIONS_ONLY_ON_FAILURE", "true"),
             ("HEALTH_NOTIFICATION_THROTTLE_MINUTES", "2"),
             ("HEALTH_TO_ADDRESS", "ops@example.com, second@example.com, "),
             ("MAIL_FROM_ADDRESS", "monitor@example.com"),
             ("MAIL_FROM_NAME", "Application monitor"),
-        ]))
+        ])
         .with_config(|config, _| {
             config.section_mut::<HealthConfig>().stores = vec![StoreConfig::Cache {
                 store: Some("monitoring".into()),
@@ -543,7 +600,7 @@ async fn named_cache_checks_report_missing_stores_as_failures(app: Application) 
 
 fn existing_history() -> Application {
     Application::configure()
-        .replace_env(Env::default())
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_config(|config, _| {
             let mut database = ConnectionConfig::new("sqlite::memory:");
             database.max_connections = 1;

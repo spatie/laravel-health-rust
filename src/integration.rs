@@ -49,7 +49,10 @@ pub fn service_provider(factory: HealthFactory) -> impl ServiceProvider {
         .command::<QueueCommand>()
         .command::<ScheduleCommand>()
         .migrations(laravel::db::migrations!("database/migrations"))
+        .views("health", laravel::embed!("resources/views"))
         .register(move |app| {
+            app.routing()
+                .assets("health", laravel::embed!("resources/assets"));
             app.instance(factory.clone());
             app.instance(HeartbeatDispatcher::default());
         })

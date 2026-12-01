@@ -31,7 +31,7 @@ impl Response {
             ("Content-Type".into(),content_type.into()),
             ("Cache-Control".into(),"no-store, no-cache, must-revalidate".into()),
             ("X-Content-Type-Options".into(),"nosniff".into()),
-            ("Content-Security-Policy".into(),"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'".into()),
+            ("Content-Security-Policy".into(),"default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'".into()),
         ]) }
     }
 }
@@ -97,6 +97,24 @@ pub fn handle(
     health: &mut Health,
     context: &Context<'_>,
 ) -> Result<Response> {
+    handle_with_dashboard(
+        endpoint,
+        request,
+        options,
+        health,
+        context,
+        |snapshot, options| Ok(dashboard(snapshot, options)),
+    )
+}
+
+fn handle_with_dashboard(
+    endpoint: Endpoint,
+    request: &Request,
+    options: &EndpointOptions,
+    health: &mut Health,
+    context: &Context<'_>,
+    render: impl FnOnce(Option<&Snapshot>, &EndpointOptions) -> Result<String>,
+) -> Result<Response> {
     if options
         .secret_token
         .as_ref()
@@ -157,7 +175,7 @@ pub fn handle(
         Endpoint::Dashboard => Response::new(
             200,
             "text/html; charset=utf-8",
-            dashboard(snapshot.as_ref(), options),
+            render(snapshot.as_ref(), options)?,
         ),
     })
 }
@@ -220,12 +238,19 @@ async fn respond(
         let config = laravel::config();
         let options = config.section::<EndpointOptions>();
         let cache = crate::integration::Cache::new(laravel::cache::manager().default_store()?)?;
-        handle(
+        handle_with_dashboard(
             endpoint,
             &input,
             options,
             &mut (factory.0)()?,
             &crate::integration::context(&config, &cache),
+            |snapshot, options| {
+                Ok(
+                    laravel::view::view("health::dashboard", Dashboard::new(snapshot, options))
+                        .render()?
+                        .into(),
+                )
+            },
         )
     })
     .await?;
@@ -246,56 +271,83 @@ pub fn escape(value: &str) -> String {
 }
 
 pub fn dashboard(snapshot: Option<&Snapshot>, options: &EndpointOptions) -> String {
-    let dark = matches!(options.theme, Theme::Dark);
-    let (heading, description) = match snapshot {
-        None => (
-            "No results yet".to_owned(),
-            "Run health:check to collect the first results.".to_owned(),
-        ),
-        Some(s) => {
-            let issues = s
-                .check_results
-                .iter()
-                .filter(|r| {
-                    r.status != crate::Status::Ok
-                        && (options.treat_skipped_as_failure || r.status != crate::Status::Skipped)
-                })
-                .count();
-            let heading = if issues == 0 {
-                "All checks are healthy".into()
-            } else if issues == 1 {
-                "1 check needs attention".into()
-            } else {
-                format!("{issues} checks need attention")
-            };
-            let date = i64::try_from(s.finished_at)
-                .ok()
-                .and_then(|t| jiff::Timestamp::from_second(t).ok())
-                .map(|t| {
-                    t.to_zoned(jiff::tz::TimeZone::UTC)
-                        .strftime("%d %b %Y at %H:%M:%S UTC")
-                        .to_string()
-                })
-                .unwrap_or_else(|| s.finished_at.to_string());
-            (heading, format!("Last checked {date}"))
-        }
-    };
+    let data = Dashboard::new(snapshot, options);
     let mut rows = String::new();
-    if let Some(snapshot) = snapshot {
-        let mut results: Vec<_> = snapshot.check_results.iter().collect();
-        results.sort_by_key(|r| r.label.to_lowercase());
-        for result in results {
-            rows.push_str(&format!("<tr><th scope=\"row\">{}</th><td><span class=\"status {}\">{}</span></td><td><strong>{}</strong><p>{}</p></td></tr>",escape(&result.label),result.status.as_str(),result.status.as_str(),escape(result.summary()),escape(&result.notification_message)));
-        }
+    for result in &data.results {
+        rows.push_str(&format!("<tr><th scope=\"row\">{}</th><td><span class=\"status {}\">{}</span></td><td><strong>{}</strong><p>{}</p></td></tr>",escape(&result.label),result.status.as_str(),result.status.as_str(),escape(result.summary()),escape(&result.notification_message)));
     }
     format!(
         r#"<!doctype html><html lang="en" data-theme="{}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{} health</title><style>{}</style></head><body><main><header><span class="wordmark">spatie<span class="brand-dot">.</span></span><span>Application health</span></header><section aria-labelledby="health-heading"><p class="application">{}</p><h1 id="health-heading">{}</h1><p class="checked">{}</p></section><div class="results"><table><caption>Health check results</caption><thead><tr><th scope="col">Check</th><th scope="col">Status</th><th scope="col">Result</th></tr></thead><tbody>{}</tbody></table></div><footer>Spatie Health &middot; Results reflect the last completed run, not live availability.</footer></main></body></html>"#,
-        if dark { "dark" } else { "light" },
-        escape(&options.application),
-        include_str!("dashboard.css"),
-        escape(&options.application),
-        heading,
-        escape(&description),
+        data.theme,
+        escape(data.application),
+        include_str!("../resources/assets/dashboard.css"),
+        escape(data.application),
+        data.heading,
+        escape(&data.description),
         rows
     )
+}
+
+#[derive(serde::Serialize)]
+struct Dashboard<'a> {
+    application: &'a str,
+    theme: &'static str,
+    heading: String,
+    description: String,
+    results: Vec<&'a crate::CheckResult>,
+}
+
+impl<'a> Dashboard<'a> {
+    fn new(snapshot: Option<&'a Snapshot>, options: &'a EndpointOptions) -> Self {
+        let (heading, description) = match snapshot {
+            None => (
+                "No results yet".to_owned(),
+                "Run health:check to collect the first results.".to_owned(),
+            ),
+            Some(s) => {
+                let issues = s
+                    .check_results
+                    .iter()
+                    .filter(|r| {
+                        r.status != crate::Status::Ok
+                            && (options.treat_skipped_as_failure
+                                || r.status != crate::Status::Skipped)
+                    })
+                    .count();
+                let heading = if issues == 0 {
+                    "All checks are healthy".into()
+                } else if issues == 1 {
+                    "1 check needs attention".into()
+                } else {
+                    format!("{issues} checks need attention")
+                };
+                let date = i64::try_from(s.finished_at)
+                    .ok()
+                    .and_then(|t| jiff::Timestamp::from_second(t).ok())
+                    .map(|t| {
+                        t.to_zoned(jiff::tz::TimeZone::UTC)
+                            .strftime("%d %b %Y at %H:%M:%S UTC")
+                            .to_string()
+                    })
+                    .unwrap_or_else(|| s.finished_at.to_string());
+                (heading, format!("Last checked {date}"))
+            }
+        };
+        let mut results: Vec<_> = snapshot
+            .into_iter()
+            .flat_map(|snapshot| &snapshot.check_results)
+            .collect();
+        results.sort_by_key(|r| r.label.to_lowercase());
+        Self {
+            application: &options.application,
+            theme: if matches!(options.theme, Theme::Dark) {
+                "dark"
+            } else {
+                "light"
+            },
+            heading,
+            description,
+            results,
+        }
+    }
 }
