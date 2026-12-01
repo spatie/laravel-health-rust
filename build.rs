@@ -13,6 +13,7 @@ fn guides(path: &Path, files: &mut Vec<std::path::PathBuf>) {
 
 fn main() {
     println!("cargo:rerun-if-changed=database/migrations");
+    println!("cargo:rerun-if-changed=resources");
     println!("cargo:rerun-if-changed=docs");
     println!("cargo:rerun-if-changed=README.md");
     println!("cargo:rerun-if-changed=tests/support/docs.rs");
@@ -75,7 +76,7 @@ fn main() {
 const DOC_SETUP: &str = r#"
 let runtime = tokio::runtime::Runtime::new()?;
 let directory = tempfile::tempdir()?;
-let app = laravel::Application::configure().replace_env(laravel::config::Env::default()).for_testing(directory.path())
+let app = laravel::Application::configure().for_testing(directory.path())
     .with_config(|config, _| {
         config.database.default = "sqlite".into();
         config.database.connections.insert("sqlite".into(), laravel::config::database::ConnectionConfig::new("sqlite::memory:"));

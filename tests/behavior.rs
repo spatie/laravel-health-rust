@@ -1,8 +1,4 @@
-use laravel::{
-    Application,
-    config::{Config, Env},
-    testing::MakesConsoleRequests,
-};
+use laravel::{Application, config::Config, testing::MakesConsoleRequests};
 use serde_json::{Value, json};
 use spatie_health::{checks::*, integration::*, notifications::*, stores::*, web::*, *};
 use std::{
@@ -41,7 +37,6 @@ impl Fixture {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let directory = tempfile::tempdir().unwrap();
         let app = Application::configure()
-            .replace_env(Env::default())
             .for_testing(directory.path())
             .create();
         let clock = Arc::new(TestClock(AtomicU64::new(1_700_000_000), app.clone()));
@@ -529,7 +524,7 @@ fn fresh_list_uses_unstored_results_and_keeps_the_previous_snapshot() -> Result<
         Ok(health)
     })));
     let app = Application::configure()
-        .replace_env(Env::default())
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_providers(move |p| {
             p.add(provider);
         })
@@ -564,7 +559,6 @@ fn provider_commands_schedule_and_worker_use_real_framework() -> Result<()> {
         dir.path().join("app.sqlite").display()
     );
     let app = Application::configure()
-        .replace_env(Env::default())
         .for_testing(dir.path())
         .with_config(move |config, _| {
             config.database.default = "sqlite".into();
@@ -827,7 +821,6 @@ async fn laravel_routes_run_real_database_and_cache_checks_and_persist_results()
     let expected = Arc::new(AtomicBool::new(false));
     let expected_check = expected.clone();
     let app = Application::configure()
-        .replace_env(Env::default())
         .for_testing(directory.path())
         .with_config(move |config, _| {
             config.app.debug = true;
@@ -965,7 +958,7 @@ async fn laravel_routes_run_real_database_and_cache_checks_and_persist_results()
 #[tokio::test(flavor = "multi_thread")]
 async fn health_notifications_use_laravel_mail_transport_and_cache_throttle() {
     let app = Application::configure()
-        .replace_env(Env::default())
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_providers(|p| {
             p.add(service_provider(HealthFactory(Arc::new(|| {
                 let mut health = Health::new();

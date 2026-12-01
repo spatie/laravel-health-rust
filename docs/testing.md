@@ -14,6 +14,8 @@ The check script runs formatting, strict Clippy with no default features and all
 
 Use `#[laravel::test(app = application)]` for application integration tests. The [native framework suite](https://github.com/spatie/laravel-health-rust/blob/main/tests/framework.rs) covers:
 
+- `Application::configure().for_testing(root)` with `with_envs` for extra settings, preserving the generated application key and test defaults.
+- The embedded dashboard view and stylesheet, application vendor overrides, dark theme and HTML escaping through real HTTP requests.
 - `event::fake()` for starting, ended and completed events, with skipped and paused checks excluded.
 - `queue::fake()` for the selected queue, named cache and custom job connection.
 - `app.job(...)` to execute the heartbeat handler rather than treating dispatch as success.

@@ -9,7 +9,7 @@ use std::time::Duration;
 fn with_context<T>(run: impl FnOnce(&Context<'_>) -> T) -> T {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let app = laravel::Application::configure()
-        .replace_env(laravel::config::Env::default())
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .create();
     runtime.block_on(app.scope(async || {
         let cache =
@@ -392,7 +392,7 @@ fn smtp_client_delivers_message_to_loopback_transport() -> Result<()> {
 #[ignore = "requires disposable Redis, MySQL and PostgreSQL; see docs/testing.md"]
 fn real_database_and_redis_clients() -> Result<()> {
     let app = laravel::Application::configure()
-        .replace_env(laravel::config::Env::default())
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_config(|config, _| {
             config.redis.connections.insert(
                 "default".into(),

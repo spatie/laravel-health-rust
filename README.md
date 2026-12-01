@@ -34,6 +34,10 @@ You can install the package with Cargo:
 cargo add spatie-laravel-health
 ```
 
+Register `integration::service_provider(factory)` in your application's `with_providers` callback. The optional dashboard route, `web::page`, renders the embedded `health::dashboard` view and serves its stylesheet under `/vendor/health/dashboard.css`. Enable Laravel's `minijinja` feature in the application to render `.html` views; this package does not enable an engine for other consumers.
+
+Override the dashboard in `resources/views/vendor/health/dashboard.html` or its stylesheet in `public/vendor/health/dashboard.css`. See the [dashboard guide](docs/viewing-results/on-a-webpage.md) for the available view data. Checks, history models, jobs and their container overrides remain independent of the dashboard.
+
 ## Testing
 
 ```sh

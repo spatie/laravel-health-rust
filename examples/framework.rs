@@ -1,4 +1,4 @@
-use laravel::{Application, config::Env, testing::MakesConsoleRequests};
+use laravel::{Application, testing::MakesConsoleRequests};
 use spatie_health::{
     Check, Health,
     checks::DebugModeCheck,
@@ -10,7 +10,7 @@ use std::sync::Arc;
 #[tokio::main]
 async fn main() {
     let app = Application::configure()
-        .replace_env(Env::default())
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_providers(|providers| {
             providers.add(service_provider(HealthFactory(Arc::new(|| {
                 let mut health = Health::configured()?;
