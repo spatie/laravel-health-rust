@@ -2,6 +2,8 @@ use crate::{Check, CheckResult, Context, Error, Result};
 use serde_json::json;
 use std::path::PathBuf;
 
+/// Monitor the used percentage of the filesystem containing a path.
+#[must_use]
 pub struct UsedDiskSpaceCheck {
     pub filesystem_name: PathBuf,
     pub warning_threshold: u8,
@@ -19,6 +21,24 @@ impl Default for UsedDiskSpaceCheck {
 impl UsedDiskSpaceCheck {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Select a path on the filesystem to inspect. Defaults to the current directory.
+    pub fn filesystem_name(mut self, path: impl Into<PathBuf>) -> Self {
+        self.filesystem_name = path.into();
+        self
+    }
+
+    /// Warn above this percentage. Defaults to 70.
+    pub fn warn_when_used_space_is_above_percentage(mut self, percentage: u8) -> Self {
+        self.warning_threshold = percentage;
+        self
+    }
+
+    /// Fail above this percentage. Defaults to 90 and takes precedence over warnings.
+    pub fn fail_when_used_space_is_above_percentage(mut self, percentage: u8) -> Self {
+        self.error_threshold = percentage;
+        self
     }
 }
 impl Check for UsedDiskSpaceCheck {

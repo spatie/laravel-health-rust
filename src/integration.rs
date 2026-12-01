@@ -1,7 +1,9 @@
 //! Laravel providers, commands and native queue jobs. Probes run on blocking threads.
+mod cache;
+pub use cache::Cache;
+
 use crate::{Context, Health, Result, RunOptions, Snapshot};
 use laravel::{
-    cache::Repository,
     config::Config,
     console::{Console, clap},
     container::Inject,
@@ -9,7 +11,6 @@ use laravel::{
     queue::{self, Queueable},
     schedule::Schedule,
 };
-use serde_json::Value;
 use spatie_package_tools::Package;
 use std::{future::Future, sync::Arc, time::Duration};
 
@@ -28,50 +29,6 @@ pub struct SystemClock;
 impl Clock for SystemClock {
     fn now(&self) -> Duration {
         Duration::from_secs(laravel::now().timestamp().as_second().max(0) as u64)
-    }
-}
-
-/// A synchronous bridge to a real Laravel repository, not a cache implementation.
-/// Call synchronous health APIs on a blocking thread, with this runtime still alive.
-pub struct Cache {
-    pub repository: Repository,
-    pub runtime: tokio::runtime::Handle,
-    context: laravel::context::Context,
-}
-
-impl Cache {
-    pub fn new(repository: Repository) -> Result<Self> {
-        Ok(Self {
-            repository,
-            runtime: tokio::runtime::Handle::current(),
-            context: laravel::context::Context::current().ok_or_else(|| {
-                crate::Error::Invalid("construct Cache inside a Laravel application scope".into())
-            })?,
-        })
-    }
-    pub fn wait<T>(&self, future: impl Future<Output = T>) -> T {
-        self.runtime.block_on(self.context.clone().scope(future))
-    }
-    pub fn store(&self, name: &str) -> Result<Self> {
-        let repository = self.wait(async { laravel::cache::manager().store(name) })?;
-        Ok(Self {
-            repository,
-            runtime: self.runtime.clone(),
-            context: self.context.clone(),
-        })
-    }
-    pub fn get(&self, key: &str) -> Result<Option<Value>> {
-        Ok(self.wait(self.repository.get(key))?)
-    }
-    pub fn put(&self, key: &str, value: Value, ttl: Duration) -> Result<()> {
-        Ok(self.wait(self.repository.put(key, value, ttl))?)
-    }
-    pub fn add(&self, key: &str, value: Value, ttl: Duration) -> Result<bool> {
-        Ok(self.wait(self.repository.add(key, value, ttl))?)
-    }
-    pub fn forget(&self, key: &str) -> Result<()> {
-        self.wait(self.repository.forget(key))?;
-        Ok(())
     }
 }
 
@@ -160,7 +117,6 @@ impl CheckCommand {
             RunOptions {
                 do_not_store_results: self.do_not_store_results,
                 no_notification: self.no_notification,
-                fail_command_on_failing_check: self.fail_command_on_failing_check,
             },
         )
         .await?;
@@ -213,7 +169,6 @@ impl ListCommand {
                 RunOptions {
                     do_not_store_results: self.do_not_store_results,
                     no_notification: self.no_notification,
-                    fail_command_on_failing_check: self.fail_command_on_failing_check,
                 },
             )
             .await?

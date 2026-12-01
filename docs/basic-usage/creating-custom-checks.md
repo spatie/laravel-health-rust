@@ -27,6 +27,24 @@ impl Check for YourCustomCheck {
 
 The `run` method should always return a `Result<CheckResult>`. Using this object you can instruct the package to report a failure, to send a notification, and add meta information. Return an error if the check could not complete.
 
+### Handling errors
+
+- Return `Ok(CheckResult::make().failed(message))` for a detected health problem.
+- Propagate probe errors with `?`. The runner reports them privately and records a `crashed` result without exposing their messages.
+- Match registration errors by variant rather than parsing text. Registration is atomic: a rejected batch adds no checks.
+- Cron, date, glob, I/O, JSON, HTTP and SMTP errors retain their original error types. `Error::Framework` retains Laravel's reportable error.
+
+```rust
+use spatie_health::{Check, Error, Health, checks::CacheCheck};
+
+let mut health = Health::new();
+health.checks([CacheCheck::new().registered()])?;
+
+let error = health.checks([CacheCheck::new().registered()]);
+assert!(matches!(error, Err(Error::DuplicateCheckName(name)) if name == "Cache"));
+assert_eq!(health.registered_checks().len(), 1);
+```
+
 ### Setting a status and sending notifications
 
 The `CheckResult` object has a `status` to signify a check is ok, produces a warning, or has failed.

@@ -76,17 +76,17 @@ pub trait Mailer: Send + Sync {
 /// Sends through Laravel's notification mail channel and configured mail transport.
 pub struct LaravelMailer;
 
-pub struct MailRecipient(pub String);
+struct MailRecipient(String);
 impl laravel::notification::ReceivesMail for MailRecipient {
     fn mail_address(&self) -> Option<laravel::mail::Address> {
         Some(laravel::mail::Address::new(&self.0))
     }
 }
 
-pub struct HealthMail {
-    pub from: String,
-    pub subject: String,
-    pub text: String,
+struct HealthMail {
+    from: String,
+    subject: String,
+    text: String,
 }
 impl laravel::notification::Notification<MailRecipient> for HealthMail {
     type Channels = laravel::notification::Mail;

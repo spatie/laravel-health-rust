@@ -23,12 +23,8 @@ impl Mailer for SmtpMailer {
                 .parse()
                 .map_err(|_| Error::Invalid("invalid recipient address".into()))?);
         }
-        let message = message
-            .body(text.to_owned())
-            .map_err(|e| Error::Delivery(e.to_string()))?;
-        self.0
-            .send(&message)
-            .map_err(|_| Error::Delivery("SMTP delivery failed".into()))?;
+        let message = message.body(text.to_owned())?;
+        self.0.send(&message)?;
         Ok(())
     }
 }

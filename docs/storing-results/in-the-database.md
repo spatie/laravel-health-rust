@@ -19,6 +19,8 @@ health.stores.push(Box::new(ModelStore::<HealthHistory>::new(
 
 Run Laravel's `migrate` command after registering the provider. The package migration creates `health_history` on the default database, with `id`, `finished_at` and `snapshot` columns. Construct stores inside your health factory or `integration::blocking`. Call `history(from, to, offset, limit)` for inclusive timestamp bounds, oldest first, with database pagination. `latest()` returns the newest run, with insertion order breaking timestamp ties.
 
+History bounds must fit the database's signed 64-bit timestamp column. Larger bounds return `Error::Integer` instead of wrapping to a negative timestamp.
+
 An existing whole-run `health_history` table with those columns is retained by the migration. It does not convert a differently shaped table. Back up existing data before upgrading.
 
 ## Using a custom model

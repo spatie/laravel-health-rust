@@ -32,11 +32,10 @@ impl GlobBackups {
 
 impl BackupSource for GlobBackups {
     fn files(&self) -> Result<Vec<BackupFile>> {
-        let timezone =
-            jiff::tz::TimeZone::get(&self.timezone).map_err(|e| Error::Invalid(e.to_string()))?;
+        let timezone = jiff::tz::TimeZone::get(&self.timezone)?;
         let mut files = vec![];
-        for entry in glob::glob(&self.pattern).map_err(|e| Error::Invalid(e.to_string()))? {
-            let path = entry.map_err(|e| Error::Invalid(e.to_string()))?;
+        for entry in glob::glob(&self.pattern)? {
+            let path = entry?;
             let metadata = path.metadata()?;
             if !metadata.is_file() {
                 continue;
@@ -48,17 +47,12 @@ impl BackupSource for GlobBackups {
                     .and_then(|s| s.split('.').next())
                     .ok_or_else(|| Error::Invalid("backup filename is not UTF-8".into()))?;
                 let date = jiff::civil::DateTime::strptime(format, filename)
-                    .and_then(|date| date.to_zoned(timezone.clone()))
-                    .map_err(|_| {
-                        Error::Invalid("backup filename does not match timestamp format".into())
-                    })?;
-                u64::try_from(date.timestamp().as_second())
-                    .map_err(|e| Error::Invalid(e.to_string()))?
+                    .and_then(|date| date.to_zoned(timezone.clone()))?;
+                u64::try_from(date.timestamp().as_second())?
             } else {
                 metadata
                     .modified()?
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_err(|e| Error::Invalid(e.to_string()))?
+                    .duration_since(std::time::UNIX_EPOCH)?
                     .as_secs()
             };
             files.push(BackupFile {
@@ -84,8 +78,7 @@ impl BackupSource for DirectoryBackups {
                     size: meta.len(),
                     modified_at: meta
                         .modified()?
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map_err(|e| Error::Invalid(e.to_string()))?
+                        .duration_since(std::time::UNIX_EPOCH)?
                         .as_secs(),
                 });
             }
@@ -123,7 +116,12 @@ impl Check for BackupsCheck {
         let mut files = self.source.files()?;
         files.sort_by_key(|f| f.modified_at);
         let count = files.len();
-        let result=CheckResult::make().meta(json!({"backup_count":count,"minimum_size":format!("{}MB",self.minimum_size_mb),"youngest_backup":files.last().map(|f|f.modified_at),"oldest_backup":files.first().map(|f|f.modified_at)}));
+        let result = CheckResult::make().meta(json!({
+            "backup_count": count,
+            "minimum_size": format!("{}MB", self.minimum_size_mb),
+            "youngest_backup": files.last().map(|file| file.modified_at),
+            "oldest_backup": files.first().map(|file| file.modified_at),
+        }));
         let failure = if files.is_empty() {
             Some("No backups found")
         } else if self.minimum_number.is_some_and(|min| count < min) {
@@ -142,13 +140,13 @@ impl Check for BackupsCheck {
             Some("The oldest backup was too young")
         } else {
             let enough =
-                |file: &&BackupFile| file.size >= self.minimum_size_mb.saturating_mul(1024 * 1024);
-            let eligible: Vec<_> = if self.only_check_size_on_first_and_last {
-                files.first().into_iter().chain(files.last()).collect()
+                |file: &BackupFile| file.size >= self.minimum_size_mb.saturating_mul(1024 * 1024);
+            let has_large_backup = if self.only_check_size_on_first_and_last {
+                files.first().into_iter().chain(files.last()).any(enough)
             } else {
-                files.iter().collect()
+                files.iter().any(enough)
             };
-            if eligible.iter().any(enough) {
+            if has_large_backup {
                 None
             } else {
                 Some("Backups are not large enough")

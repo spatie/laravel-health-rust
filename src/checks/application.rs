@@ -6,6 +6,7 @@ use std::{
 };
 
 #[derive(Default)]
+#[must_use]
 pub struct DebugModeCheck {
     expected: bool,
 }
@@ -40,6 +41,7 @@ impl Check for DebugModeCheck {
     }
 }
 
+#[must_use]
 pub struct EnvironmentCheck {
     expected: String,
 }
@@ -81,25 +83,11 @@ impl Check for EnvironmentCheck {
 }
 
 #[derive(Default)]
-pub struct OptimizedAppCheck {
-    checks: Vec<&'static str>,
-}
+pub struct OptimizedAppCheck;
 
 impl OptimizedAppCheck {
     pub fn new() -> Self {
-        Self::default()
-    }
-    pub fn check_config(mut self) -> Self {
-        self.checks.push("config");
-        self
-    }
-    pub fn check_routes(mut self) -> Self {
-        self.checks.push("routes");
-        self
-    }
-    pub fn check_events(mut self) -> Self {
-        self.checks.push("events");
-        self
+        Self
     }
 }
 impl Check for OptimizedAppCheck {

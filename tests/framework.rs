@@ -301,6 +301,19 @@ async fn configured_model_uses_custom_table_connection_and_columns(app: Applicat
             [100, 101, 110]
         );
         assert_eq!(store.history(101, 110, 1, 1)?[0].finished_at, 110);
+        assert!(
+            store
+                .history(i64::MAX as u64, i64::MAX as u64, 0, 1)?
+                .is_empty()
+        );
+        assert!(matches!(
+            store.history(i64::MAX as u64 + 1, i64::MAX as u64 + 1, 0, 1),
+            Err(Error::Integer(_))
+        ));
+        assert!(matches!(
+            store.history(0, u64::MAX, 0, 1),
+            Err(Error::Integer(_))
+        ));
         assert_eq!(store.latest()?.unwrap().finished_at, 110);
         Ok(())
     })
