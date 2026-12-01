@@ -137,6 +137,11 @@ async fn fresh_http_runs_emit_events_and_keep_failed_details_private(app: Applic
 
 #[laravel::test(app = application)]
 async fn heartbeat_jobs_and_scheduler_use_the_selected_cache_store(app: Application) {
+    app.travel_to(
+        "2034-05-06T07:08:09Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    );
     let queue = laravel::queue::fake();
     app.command("health:queue-check-heartbeat")
         .await
@@ -157,13 +162,13 @@ async fn heartbeat_jobs_and_scheduler_use_the_selected_cache_store(app: Applicat
         .await
         .assert_successful();
     let monitoring = laravel::cache::manager().store("monitoring").unwrap();
-    assert!(monitoring.get::<u64>(&key).await.unwrap().is_some());
-    assert!(
-        monitoring
-            .get::<u64>(SCHEDULE_HEARTBEAT)
-            .await
-            .unwrap()
-            .is_some()
+    assert_eq!(
+        monitoring.get::<u64>(&key).await.unwrap(),
+        Some(2_030_512_089)
+    );
+    assert_eq!(
+        monitoring.get::<u64>(SCHEDULE_HEARTBEAT).await.unwrap(),
+        Some(2_030_512_089)
     );
     assert_eq!(laravel::cache::get::<u64>(&key).await.unwrap(), None);
     let factory = app.resolve::<HealthFactory>().await;
@@ -585,4 +590,82 @@ async fn migration_adopts_existing_history_without_losing_results(app: Applicati
             .unwrap(),
         Some(snapshot)
     );
+}
+
+#[laravel::test(app = application)]
+async fn native_http_fakes_reach_synchronous_probes_and_webhook_channels(_app: Application) {
+    use laravel::http::{Method, client};
+    use spatie_health::notifications::{NotificationChannel, WebhookChannel, WebhookKind};
+
+    let http = client::fake()
+        .with(
+            "https://spatie.be/health",
+            client::sequence().push(503).push(204).push(503),
+        )
+        .with(
+            "https://search.spatie.be/health",
+            serde_json::json!({"status":"available"}),
+        )
+        .with(
+            "https://hooks.example.com/health",
+            client::sequence().push(200).push(503),
+        )
+        .prevent_stray_requests();
+
+    blocking(|| {
+        let cache = Cache::new(laravel::cache::manager().default_store()?)?;
+        let config = laravel::config();
+        let context = Context {
+            config: &config,
+            cache: &cache,
+            clock: &SystemClock,
+        };
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert("x-monitor", "health".parse().unwrap());
+        let ping = PingCheck::new("https://spatie.be/health")
+            .method(Method::HEAD)
+            .headers(headers)
+            .retry_times(2);
+        assert_eq!(ping.run(&context)?.status, Status::Ok);
+        assert_eq!(
+            PingCheck::new("https://spatie.be/health")
+                .retry_times(0)
+                .run(&context)?
+                .status,
+            Status::Failed
+        );
+        assert_eq!(
+            MeilisearchCheck {
+                url: "https://search.spatie.be/health".into(),
+                token: Some("search-token".into()),
+                ..MeilisearchCheck::new()
+            }
+            .run(&context)?
+            .status,
+            Status::Ok
+        );
+        let channel = WebhookChannel::new(WebhookKind::Slack, "https://hooks.example.com/health");
+        let snapshot = Snapshot {
+            finished_at: context.now(),
+            check_results: vec![CheckResult::make().failed("Queue stalled")],
+        };
+        channel.send("spatie.be", &snapshot)?;
+        assert!(channel.send("spatie.be", &snapshot).is_err());
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    http.assert_sent_count(6);
+    http.assert_sent(|request| {
+        request.method() == Method::HEAD && request.has_header("x-monitor", "health")
+    });
+    http.assert_sent(|request| {
+        request.url() == "https://search.spatie.be/health"
+            && request.has_header("authorization", "Bearer search-token")
+    });
+    http.assert_sent(|request| {
+        request.method() == Method::POST
+            && request.data()["text"] == "spatie.be health check results"
+    });
 }

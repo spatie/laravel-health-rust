@@ -1,4 +1,5 @@
 use crate::{Check, CheckResult, Context, Result};
+use laravel::http::client::{Client, reqwest};
 use serde_json::Value;
 use std::time::Duration;
 
@@ -10,7 +11,7 @@ pub struct PingCheck {
     pub timeout: Duration,
     pub retry_times: u32,
     pub failure_message: Option<String>,
-    pub client: reqwest::blocking::Client,
+    pub client: Client,
 }
 impl PingCheck {
     pub fn new(url: impl Into<String>) -> Self {
@@ -21,7 +22,8 @@ impl PingCheck {
             timeout: Duration::from_secs(1),
             retry_times: 1,
             failure_message: None,
-            client: reqwest::blocking::Client::new(),
+            client: Client::new()
+                .configure_transport(|transport| transport.retry(reqwest::retry::never())),
         }
     }
     pub fn timeout(mut self, timeout: Duration) -> Self {
@@ -49,14 +51,29 @@ impl Check for PingCheck {
     fn default_name(&self) -> &'static str {
         "Ping"
     }
-    fn run(&self, _: &Context<'_>) -> Result<CheckResult> {
+    fn run(&self, context: &Context<'_>) -> Result<CheckResult> {
+        let headers = self
+            .headers
+            .iter()
+            .map(|(name, value)| {
+                value
+                    .to_str()
+                    .map(|value| (name.as_str(), value))
+                    .map_err(|_| {
+                        crate::Error::Invalid("ping headers must contain visible ASCII".into())
+                    })
+            })
+            .collect::<Result<Vec<_>>>()?;
         for _ in 0..self.retry_times.max(1) {
-            if self
-                .client
-                .request(self.method.clone(), &self.url)
-                .headers(self.headers.clone())
-                .timeout(self.timeout)
-                .send()
+            if context
+                .cache
+                .wait(
+                    self.client
+                        .request(self.method.clone(), &self.url)
+                        .headers(headers.iter().copied())
+                        .timeout(self.timeout.max(Duration::from_nanos(1)))
+                        .stream(),
+                )
                 .is_ok_and(|response| response.status().is_success())
             {
                 return Ok(CheckResult::make().short_summary("Reachable"));
@@ -76,7 +93,7 @@ pub struct MeilisearchCheck {
     pub url: String,
     pub token: Option<String>,
     pub timeout: Duration,
-    pub client: reqwest::blocking::Client,
+    pub client: Client,
 }
 impl Default for MeilisearchCheck {
     fn default() -> Self {
@@ -84,7 +101,8 @@ impl Default for MeilisearchCheck {
             url: "http://127.0.0.1:7700/health".into(),
             token: None,
             timeout: Duration::from_secs(1),
-            client: reqwest::blocking::Client::new(),
+            client: Client::new()
+                .configure_transport(|transport| transport.retry(reqwest::retry::never())),
         }
     }
 }
@@ -97,12 +115,15 @@ impl Check for MeilisearchCheck {
     fn default_name(&self) -> &'static str {
         "Meilisearch"
     }
-    fn run(&self, _: &Context<'_>) -> Result<CheckResult> {
-        let mut request = self.client.get(&self.url).timeout(self.timeout);
+    fn run(&self, context: &Context<'_>) -> Result<CheckResult> {
+        let mut request = self
+            .client
+            .get(&self.url)
+            .timeout(self.timeout.max(Duration::from_nanos(1)));
         if let Some(token) = &self.token {
-            request = request.bearer_auth(token);
+            request = request.token(token);
         }
-        let Ok(response) = request.send() else {
+        let Ok(response) = context.cache.wait(request.send()) else {
             return Ok(CheckResult::make()
                 .failed("Could not reach Meilisearch")
                 .short_summary("Unreachable"));
@@ -110,7 +131,7 @@ impl Check for MeilisearchCheck {
         if !response.status().is_success() {
             return Ok(CheckResult::make().failed("Meilisearch returned an HTTP error"));
         }
-        let body: Value = response.json()?;
+        let body: Value = response.json().map_err(laravel::Error::from)?;
         let status = body["status"].as_str().unwrap_or("missing status");
         let result = CheckResult::make().short_summary(status);
         Ok(if matches!(status, "available" | "running") {

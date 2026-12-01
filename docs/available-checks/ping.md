@@ -5,6 +5,8 @@ weight: 15
 
 This check will send a request to a given URL. It will report a failure when that URL doesn't respond with a successful response code within a second.
 
+Requests use a dedicated Laravel HTTP client, so `laravel::http::client::fake()` intercepts them. The synchronous check runs at the package's blocking boundary with the application context preserved. Each attempt has its own timeout; `retry_times(3)` makes at most three attempts, with no hidden transport retries. The check reads response headers only, so a slow or unbounded body does not delay the result.
+
 The failure grace period relies on cache.
 
 ## Usage

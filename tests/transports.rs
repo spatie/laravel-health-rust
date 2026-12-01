@@ -120,6 +120,84 @@ fn ping_retries_and_meilisearch_rejects_unhealthy_or_missing_status() -> Result<
 }
 
 #[test]
+fn ping_checks_headers_without_waiting_for_a_response_body_and_times_out_missing_headers() {
+    use std::io::{BufRead, BufReader, Write};
+
+    for respond in [true, false] {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (release, hold) = std::sync::mpsc::channel::<()>();
+        let worker = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut reader = BufReader::new(&socket);
+            loop {
+                let mut line = String::new();
+                assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            if respond {
+                socket
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100000000\r\n\r\n")
+                    .unwrap();
+            }
+            let _ = hold.recv_timeout(Duration::from_secs(5));
+        });
+        let result = with_context(|context| {
+            PingCheck::new(url)
+                .timeout(Duration::from_millis(100))
+                .run(context)
+                .unwrap()
+        });
+        drop(release);
+        worker.join().unwrap();
+        assert_eq!(
+            result.status,
+            if respond { Status::Ok } else { Status::Failed }
+        );
+    }
+}
+
+#[test]
+fn zero_probe_timeouts_fail_instead_of_disabling_the_deadline() {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.server_addr());
+    let worker = std::thread::spawn(move || {
+        for _ in 0..2 {
+            if let Some(request) = server.recv_timeout(Duration::from_millis(250)).unwrap() {
+                std::thread::sleep(Duration::from_millis(50));
+                let _ = request.respond(tiny_http::Response::from_string(
+                    r#"{"status":"available"}"#,
+                ));
+            }
+        }
+    });
+    let statuses = with_context(|context| {
+        [
+            PingCheck::new(&url)
+                .timeout(Duration::ZERO)
+                .run(context)
+                .unwrap()
+                .status,
+            MeilisearchCheck {
+                url,
+                timeout: Duration::ZERO,
+                ..MeilisearchCheck::new()
+            }
+            .run(context)
+            .unwrap()
+            .status,
+        ]
+    });
+    worker.join().unwrap();
+    assert_eq!(statuses, [Status::Failed, Status::Failed]);
+}
+
+#[test]
 fn webhooks_send_real_slack_and_teams_payloads_and_return_http_failure() -> Result<()> {
     let (url, worker) = server(vec![(200, "ok"), (200, "ok"), (503, "down")]);
     let snapshot = Snapshot {
@@ -131,20 +209,23 @@ fn webhooks_send_real_slack_and_teams_payloads_and_return_http_failure() -> Resu
                 .short_summary("Late")
         }],
     };
-    for kind in [WebhookKind::Slack, WebhookKind::Teams] {
-        let mut channel = WebhookChannel::new(kind, &url);
-        channel.slack = SlackOptions {
-            channel: Some("#ops".into()),
-            username: Some("Monitor".into()),
-            icon: Some(":heart:".into()),
-        };
-        channel.send("Billing", &snapshot)?;
-    }
-    assert!(
-        WebhookChannel::new(WebhookKind::Slack, url)
-            .send("Billing", &snapshot)
-            .is_err()
-    );
+    with_context(|_| -> Result<()> {
+        for kind in [WebhookKind::Slack, WebhookKind::Teams] {
+            let mut channel = WebhookChannel::new(kind, &url);
+            channel.slack = SlackOptions {
+                channel: Some("#ops".into()),
+                username: Some("Monitor".into()),
+                icon: Some(":heart:".into()),
+            };
+            channel.send("Billing", &snapshot)?;
+        }
+        assert!(
+            WebhookChannel::new(WebhookKind::Slack, url)
+                .send("Billing", &snapshot)
+                .is_err()
+        );
+        Ok(())
+    })?;
     let requests = worker.join().unwrap();
     let slack: Value = serde_json::from_str(&requests[0].2)?;
     let teams: Value = serde_json::from_str(&requests[1].2)?;

@@ -12,6 +12,7 @@ fn guides(path: &Path, files: &mut Vec<std::path::PathBuf>) {
 }
 
 fn main() {
+    println!("cargo:rerun-if-changed=database/migrations");
     println!("cargo:rerun-if-changed=docs");
     println!("cargo:rerun-if-changed=README.md");
     println!("cargo:rerun-if-changed=tests/support/docs.rs");

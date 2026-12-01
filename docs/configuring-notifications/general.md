@@ -12,6 +12,8 @@ Out of the box, the notification can be sent:
 - via [Microsoft Teams](via-teams.md)
 - via [Oh Dear](via-oh-dear.md), which adds snoozing and channels such as Telegram, Discord and webhooks
 
+Slack and Teams webhooks use dedicated Laravel HTTP clients. Native `client::fake()` intercepts delivery without changing notification throttling or payloads. Delivery stays synchronous on the health runner's blocking thread, with a ten-second timeout and no automatic retries. Response bodies are not buffered. Mail continues to use Laravel's notification mail channel. Custom `NotificationChannel` implementations remain available for application-owned delivery and queue policies.
+
 ## Throttling notifications
 
 These notifications are throttled, so you don't get overwhelmed with notifications when something goes wrong. By default, you'll only get one notification per channel per hour.
