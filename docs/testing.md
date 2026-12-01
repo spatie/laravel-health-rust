@@ -20,8 +20,14 @@ Use `#[laravel::test(app = application)]` for application integration tests. The
 - `storage::fake(...)` for backup files and result JSON.
 - `.refresh_database()` for package migrations, model history, retention and a custom model on a separate connection.
 - Native HTTP and console assertions, including unauthorized requests and fresh results without persistence.
+- `client::fake()` for Ping retries, Meilisearch authentication and webhook failures across the blocking boundary, using `spatie.be` as a faked target rather than making live requests.
+- A frozen 2034 clock for queue and scheduler heartbeat timestamps.
 
 Mail tests use `mail::fake()` to inspect native messages and notification throttling. Probe fakes replace only individual checks; they do not replace framework services.
+
+Loopback HTTP tests also hold a response body open and withhold response headers. They verify that Ping accepts successful headers without reading the body and fails when headers do not arrive before its timeout.
+
+CI compiles separate MySQL-only and PostgreSQL-only consumer applications and rejects SQLite in their dependency trees. The ordinary tests enable SQLite only as a development dependency. Laravel 0.1.0 currently requires at least one concrete driver to compile its database crate; a zero-driver build fails upstream even though this package's default dependency graph does not select a backend.
 
 Check the minimum supported Rust version:
 

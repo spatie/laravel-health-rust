@@ -3,14 +3,18 @@ title: Installation & setup
 weight: 4
 ---
 
-Install version 0.1.0 from crates.io:
+Install version 0.2.0 from crates.io, selecting your application's database driver:
 
 ```toml
 [dependencies]
-spatie-laravel-health = "0.1.0"
+spatie-laravel-health = { version = "0.2.0", features = ["database-postgres"] }
 ```
 
 Requires Rust 1.99+. The package depends on `laravel-rust` 0.1.0. Enable `service-clients` for native MySQL, PostgreSQL and Redis diagnostics and optional SMTP and Reverb clients. The `rust-health` sample binary uses Laravel's console and server without an extra feature.
+
+No database driver is enabled by default. Select `database-postgres`, `database-mysql`, or `database-sqlite` here or on your application's `laravel-rust` dependency. SQLite is enabled only for this repository's tests. Existing SQLite applications upgrading from 0.1 must enable `database-sqlite` explicitly.
+
+`PingCheck`, `MeilisearchCheck`, and `WebhookChannel` now expose a native `laravel::http::client::Client` instead of a blocking Reqwest client. Configure custom transports through its `configure_transport` method. Ping headers must contain visible ASCII. Run probes and webhook delivery inside the application scope through `integration::blocking` or `integration::run`; webhook delivery outside that scope returns an error.
 
 ## Configuring the package
 

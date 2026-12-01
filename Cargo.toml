@@ -1,16 +1,19 @@
 [package]
 name = "spatie-laravel-health"
 description = "Application health checks, history, notifications and monitoring endpoints"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors = ["Spatie <info@spatie.be>"]
 repository = "https://github.com/spatie/laravel-health-rust"
-documentation = "https://github.com/spatie/laravel-health-rust/tree/main/docs"
+documentation = "https://spatie.be/docs/laravel-health-rust/v1/introduction"
 readme = "README.md"
 keywords = ["spatie", "health", "monitoring"]
 categories = ["development-tools"]
+
+[package.metadata.docs.rs]
+features = ["database-sqlite"]
 
 [lib]
 name = "spatie_health"
@@ -44,7 +47,7 @@ redundant_clone = "warn"
 needless_collect = "warn"
 
 [dependencies]
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database"] }
 spatie-laravel-package-tools = { version = "0.1.0", features = ["database"] }
 clap = { version = "4.5", features = ["derive"] }
 serde.workspace = true
@@ -64,6 +67,10 @@ hmac = { version = "0.12", optional = true }
 sha2 = { version = "0.10", optional = true }
 
 [features]
+default = []
+database-sqlite = ["laravel/database-sqlite"]
+database-mysql = ["laravel/database-mysql"]
+database-postgres = ["laravel/database-postgres"]
 service-clients = ["laravel/redis", "laravel/database-mysql", "laravel/database-postgres", "dep:lettre", "dep:hmac", "dep:sha2"]
 
 [[bin]]
@@ -71,6 +78,7 @@ name = "rust-health"
 path = "src/main.rs"
 
 [dev-dependencies]
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
 tiny_http = "0.12"
 axum = "0.8"
 

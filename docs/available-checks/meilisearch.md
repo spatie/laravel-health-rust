@@ -5,6 +5,8 @@ weight: 14
 
 This check will verify if Meilisearch is running. It will call Meilisearch's [built-in health endpoint](https://www.meilisearch.com/docs/reference/api/health) and verify that its status returns `available`.
 
+The dedicated Laravel HTTP client honors `laravel::http::client::fake()`. Requests keep the configured timeout and do not retry automatically. A successful JSON response with `available` or `running` is healthy; missing or other status values fail the check.
+
 ## Usage
 
 Here's how you can register the check.

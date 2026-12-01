@@ -8,3 +8,4 @@ cargo test --locked --workspace --all-targets --all-features
 cargo test --locked --workspace --all-features --doc
 RUSTDOCFLAGS='-D warnings' cargo doc --locked --workspace --all-features --no-deps
 python3 scripts/check-docs.py
+cargo package --locked --allow-dirty --features database-sqlite

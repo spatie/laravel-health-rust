@@ -169,7 +169,7 @@ pub struct SlackOptions {
 pub struct WebhookChannel {
     pub kind: WebhookKind,
     pub url: String,
-    pub client: reqwest::blocking::Client,
+    pub client: laravel::http::client::Client,
     pub slack: SlackOptions,
 }
 
@@ -178,7 +178,9 @@ impl WebhookChannel {
         Self {
             kind,
             url: url.into(),
-            client: reqwest::blocking::Client::new(),
+            client: laravel::http::client::Client::new().configure_transport(|transport| {
+                transport.retry(laravel::http::client::reqwest::retry::never())
+            }),
             slack: SlackOptions::default(),
         }
     }
@@ -229,12 +231,26 @@ impl NotificationChannel for WebhookChannel {
         }
     }
     fn send(&self, application: &str, results: &Snapshot) -> Result<()> {
-        self.client
-            .post(&self.url)
-            .timeout(Duration::from_secs(10))
-            .json(&self.payload(application, results))
-            .send()?
-            .error_for_status()?;
+        let context = laravel::context::Context::current().ok_or_else(|| {
+            crate::Error::Invalid("send webhooks inside a Laravel application scope".into())
+        })?;
+        let response = tokio::runtime::Handle::current()
+            .block_on(
+                context.scope(
+                    self.client
+                        .post(&self.url)
+                        .timeout(Duration::from_secs(10))
+                        .json(self.payload(application, results))
+                        .stream(),
+                ),
+            )
+            .map_err(laravel::Error::from)?;
+        if response.failed() {
+            return Err(crate::Error::Delivery(format!(
+                "webhook returned HTTP {}",
+                response.status()
+            )));
+        }
         Ok(())
     }
 }
