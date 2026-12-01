@@ -25,7 +25,7 @@ Use `#[laravel::test(app = application)]` for application integration tests. The
 
 Mail tests use `mail::fake()` to inspect native messages and notification throttling. Probe fakes replace only individual checks; they do not replace framework services.
 
-Loopback HTTP tests also hold a response body open and withhold response headers. They verify that Ping accepts successful headers without reading the body and fails when headers do not arrive before its timeout.
+Loopback HTTP tests also hold a response body open and withhold response headers. They verify that Ping accepts successful headers without reading the body and fails when headers do not arrive before its timeout. Zero probe timeouts still fail immediately rather than disabling the deadline.
 
 CI compiles separate MySQL-only and PostgreSQL-only consumer applications and rejects SQLite in their dependency trees. The ordinary tests enable SQLite only as a development dependency. Laravel 0.1.0 currently requires at least one concrete driver to compile its database crate; a zero-driver build fails upstream even though this package's default dependency graph does not select a backend.
 

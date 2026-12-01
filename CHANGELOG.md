@@ -7,7 +7,7 @@
 - Make database drivers opt-in, with SQLite enabled only for development tests.
 - Watch the migration directory so adding or renaming migrations triggers recompilation.
 - Use dedicated Laravel HTTP clients for Ping, Meilisearch and Slack/Teams webhooks, preserving blocking execution, explicit retry counts and bounded timeouts. Custom client fields now use the native client type; Ping headers require visible ASCII.
-- Cover native HTTP fakes across blocking probes, slow response bodies, missing response headers and frozen-clock heartbeat timestamps.
+- Cover native HTTP fakes across blocking probes, slow response bodies, missing response headers, zero-timeout deadlines and frozen-clock heartbeat timestamps.
 
 ## 0.1.0
 

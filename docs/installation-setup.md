@@ -14,7 +14,7 @@ Requires Rust 1.99+. The package depends on `laravel-rust` 0.1.0. Enable `servic
 
 No database driver is enabled by default. Select `database-postgres`, `database-mysql`, or `database-sqlite` here or on your application's `laravel-rust` dependency. SQLite is enabled only for this repository's tests. Existing SQLite applications upgrading from 0.1 must enable `database-sqlite` explicitly.
 
-`PingCheck`, `MeilisearchCheck`, and `WebhookChannel` now expose a native `laravel::http::client::Client` instead of a blocking Reqwest client. Configure custom transports through its `configure_transport` method. Ping headers must contain visible ASCII. Run probes and webhook delivery inside the application scope through `integration::blocking` or `integration::run`; webhook delivery outside that scope returns an error.
+`PingCheck`, `MeilisearchCheck`, and `WebhookChannel` now expose a native `laravel::http::client::Client` instead of a blocking Reqwest client. Configure custom transports through its `configure_transport` method. Ping headers must contain visible ASCII; the native client sends the last value for repeated header names. Run probes and webhook delivery inside the application scope through `integration::blocking` or `integration::run`; webhook delivery outside that scope returns an error.
 
 ## Configuring the package
 

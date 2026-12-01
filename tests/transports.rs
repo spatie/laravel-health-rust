@@ -163,6 +163,41 @@ fn ping_checks_headers_without_waiting_for_a_response_body_and_times_out_missing
 }
 
 #[test]
+fn zero_probe_timeouts_fail_instead_of_disabling_the_deadline() {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.server_addr());
+    let worker = std::thread::spawn(move || {
+        for _ in 0..2 {
+            if let Some(request) = server.recv_timeout(Duration::from_millis(250)).unwrap() {
+                std::thread::sleep(Duration::from_millis(50));
+                let _ = request.respond(tiny_http::Response::from_string(
+                    r#"{"status":"available"}"#,
+                ));
+            }
+        }
+    });
+    let statuses = with_context(|context| {
+        [
+            PingCheck::new(&url)
+                .timeout(Duration::ZERO)
+                .run(context)
+                .unwrap()
+                .status,
+            MeilisearchCheck {
+                url,
+                timeout: Duration::ZERO,
+                ..MeilisearchCheck::new()
+            }
+            .run(context)
+            .unwrap()
+            .status,
+        ]
+    });
+    worker.join().unwrap();
+    assert_eq!(statuses, [Status::Failed, Status::Failed]);
+}
+
+#[test]
 fn webhooks_send_real_slack_and_teams_payloads_and_return_http_failure() -> Result<()> {
     let (url, worker) = server(vec![(200, "ok"), (200, "ok"), (503, "down")]);
     let snapshot = Snapshot {

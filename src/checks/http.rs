@@ -71,7 +71,7 @@ impl Check for PingCheck {
                     self.client
                         .request(self.method.clone(), &self.url)
                         .headers(headers.iter().copied())
-                        .timeout(self.timeout)
+                        .timeout(self.timeout.max(Duration::from_nanos(1)))
                         .stream(),
                 )
                 .is_ok_and(|response| response.status().is_success())
@@ -116,7 +116,10 @@ impl Check for MeilisearchCheck {
         "Meilisearch"
     }
     fn run(&self, context: &Context<'_>) -> Result<CheckResult> {
-        let mut request = self.client.get(&self.url).timeout(self.timeout);
+        let mut request = self
+            .client
+            .get(&self.url)
+            .timeout(self.timeout.max(Duration::from_nanos(1)));
         if let Some(token) = &self.token {
             request = request.token(token);
         }
