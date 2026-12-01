@@ -3,11 +3,11 @@ title: Installation & setup
 weight: 4
 ---
 
-You can install the package using a local path dependency:
+Install version 0.1.0 from crates.io:
 
 ```toml
 [dependencies]
-spatie-laravel-health = { path = "../laravel-health-rust" }
+spatie-laravel-health = "0.1.0"
 ```
 
 Requires Rust 1.99+. The package depends on `laravel-rust` 0.1.0. Enable `service-clients` for native MySQL, PostgreSQL and Redis diagnostics and optional SMTP and Reverb clients. The `rust-health` sample binary uses Laravel's console and server without an extra feature.
