@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 0.2.0
+## 0.1.1
 
 - Make database drivers opt-in, with SQLite enabled only for development tests.
 - Watch the migration directory so adding or renaming migrations triggers recompilation.
