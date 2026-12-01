@@ -440,6 +440,7 @@ async fn backups_and_result_files_use_laravel_storage_fakes(app: Application) {
 
 fn default_queue() -> Application {
     builder()
+        .with_env("QUEUE_CONNECTION", "database")
         .with_config(|config, _| {
             config.queue.add_connection(
                 "database",
