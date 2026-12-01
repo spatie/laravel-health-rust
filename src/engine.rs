@@ -165,8 +165,11 @@ pub trait Check: Send + Sync {
     fn schedule_heartbeat_keys(&self) -> Vec<String> {
         vec![]
     }
-    fn queue_heartbeat_keys(&self) -> Vec<(String, String)> {
+    fn queue_heartbeat_keys(&self, _config: &Config) -> Vec<(String, String)> {
         vec![]
+    }
+    fn heartbeat_cache_store(&self) -> Option<String> {
+        None
     }
     fn registered(self) -> RegisteredCheck
     where
@@ -341,10 +344,34 @@ impl Health {
             .collect()
     }
 
-    pub fn queue_heartbeat_keys(&self) -> Vec<(String, String)> {
+    pub fn queue_heartbeat_keys(&self, config: &Config) -> Vec<(String, String)> {
         self.checks
             .iter()
-            .flat_map(|c| c.check.queue_heartbeat_keys())
+            .flat_map(|c| c.check.queue_heartbeat_keys(config))
+            .collect()
+    }
+
+    pub fn schedule_heartbeats(&self) -> Vec<(String, Option<String>)> {
+        self.checks
+            .iter()
+            .flat_map(|c| {
+                c.check
+                    .schedule_heartbeat_keys()
+                    .into_iter()
+                    .map(|key| (key, c.check.heartbeat_cache_store()))
+            })
+            .collect()
+    }
+
+    pub fn queue_heartbeats(&self, config: &Config) -> Vec<(String, String, Option<String>)> {
+        self.checks
+            .iter()
+            .flat_map(|c| {
+                c.check
+                    .queue_heartbeat_keys(config)
+                    .into_iter()
+                    .map(|(queue, key)| (queue, key, c.check.heartbeat_cache_store()))
+            })
             .collect()
     }
 
@@ -365,11 +392,17 @@ impl Health {
         }
         let mut results = Vec::with_capacity(self.checks.len());
         for check in &self.checks {
-            let mut result = if !check.due(ctx)? {
+            let due = check.due(ctx)?;
+            let mut result = if !due {
                 let mut result = CheckResult::make();
                 result.status = Status::Skipped;
                 result
             } else {
+                ctx.cache
+                    .wait(laravel::event::dispatch(crate::events::CheckStarting {
+                        name: check.name.clone(),
+                        label: check.label.clone(),
+                    }))?;
                 let mut result = match check.check.run(ctx) {
                     Ok(result) => result,
                     Err(error) => {
@@ -395,14 +428,18 @@ impl Health {
                 } else if result.status == Status::Ok {
                     ctx.cache.forget(&key)?;
                 }
-                result.name.clone_from(&check.name);
-                result.label.clone_from(&check.label);
                 result
             };
             result.name.clone_from(&check.name);
             result.label.clone_from(&check.label);
             if result.short_summary.is_empty() {
                 result.short_summary = result.status.as_str().into();
+            }
+            if due {
+                ctx.cache
+                    .wait(laravel::event::dispatch(crate::events::CheckEnded {
+                        result: result.clone(),
+                    }))?;
             }
             results.push(result);
         }
@@ -418,6 +455,10 @@ impl Health {
         if !options.no_notification {
             self.notifications.send(ctx, &snapshot)?;
         }
+        ctx.cache
+            .wait(laravel::event::dispatch(crate::integration::HealthChecked(
+                snapshot.clone(),
+            )))?;
         Ok(Some(snapshot))
     }
 

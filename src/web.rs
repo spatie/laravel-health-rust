@@ -76,6 +76,20 @@ impl Default for EndpointOptions {
     }
 }
 
+impl EndpointOptions {
+    pub fn from_env(env: &laravel::config::Env) -> Self {
+        Self {
+            secret_token: env.get("HEALTH_SECRET_TOKEN"),
+            oh_dear_secret: env.get("OH_DEAR_HEALTH_CHECK_SECRET"),
+            always_send_fresh_results: env.get("HEALTH_ALWAYS_SEND_FRESH_RESULTS").unwrap_or(false),
+            application: env.get("APP_NAME").unwrap_or_else(|| "Application".into()),
+            failure_status: env.get("HEALTH_JSON_RESULTS_FAILURE_STATUS").unwrap_or(200),
+            treat_skipped_as_failure: env.get("HEALTH_TREAT_SKIPPED_AS_FAILURE").unwrap_or(true),
+            ..Self::default()
+        }
+    }
+}
+
 pub fn handle(
     endpoint: Endpoint,
     request: &Request,
@@ -106,12 +120,17 @@ pub fn handle(
             r#"{"error":"Forbidden"}"#.into(),
         ));
     }
-    if request.fresh
+    let fresh = if request.fresh
         || (options.always_send_fresh_results && !matches!(endpoint, Endpoint::Dashboard))
     {
-        health.run(context, RunOptions::default())?;
-    }
-    let snapshot = health.latest()?;
+        health.run(context, RunOptions::default())?
+    } else {
+        None
+    };
+    let snapshot = match fresh {
+        Some(snapshot) => Some(snapshot),
+        None => health.latest()?,
+    };
     let healthy = snapshot
         .as_ref()
         .is_some_and(|s| s.all_checks_ok(options.treat_skipped_as_failure));
@@ -197,10 +216,10 @@ async fn respond(
                 .any(|part| part.split('=').next() == Some("fresh"))
         }),
     };
-    let config = laravel::config();
-    let options = config.section::<EndpointOptions>();
-    let cache = crate::integration::cache().await?;
-    let response = tokio::task::block_in_place(|| {
+    let response = crate::integration::blocking(move || {
+        let config = laravel::config();
+        let options = config.section::<EndpointOptions>();
+        let cache = crate::integration::Cache::new(laravel::cache::manager().default_store()?)?;
         handle(
             endpoint,
             &input,
@@ -208,7 +227,8 @@ async fn respond(
             &mut (factory.0)()?,
             &crate::integration::context(&config, &cache),
         )
-    })?;
+    })
+    .await?;
     let mut output = laravel::http::Response::new(response.body).with_status(response.status);
     for (key, value) in response.headers {
         output = output.with_header(key, value);

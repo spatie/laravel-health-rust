@@ -5,6 +5,8 @@ weight: 17
 
 This check will make sure Redis is running. By default, this check will make sure the `default` connection is working.
 
+Enable `service-clients` and supply `Arc::new(LaravelRedis)` to use Laravel's named Redis connections. The same probe supports `RedisMemoryUsageCheck`; it reads the `used_memory` field from `INFO memory`. No separate Redis pool is created by the package.
+
 ## Usage
 
 Here's how you can register the check.

@@ -5,7 +5,7 @@ import re
 
 root = Path(__file__).resolve().parent.parent
 pages = sorted((root / "docs").rglob("*.md"))
-for page in pages + [root / "README.md", root / "PARITY.md"]:
+for page in pages + [root / "README.md"]:
     text = page.read_text(encoding="utf-8")
     if page in pages:
         if page == root / "docs/_index.md":

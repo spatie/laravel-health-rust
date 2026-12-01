@@ -93,8 +93,16 @@ impl laravel::notification::Notification<MailRecipient> for HealthMail {
 }
 impl laravel::notification::ToMail<MailRecipient> for HealthMail {
     fn mail(&self, _: &MailRecipient) -> laravel::Result<impl laravel::mail::Mailable> {
+        let config = laravel::config();
+        let mut from = laravel::mail::Address::new(&self.from);
+        if let Some(name) = config
+            .get::<crate::config::HealthConfig>()
+            .and_then(|config| config.mail_from_name.as_ref())
+        {
+            from = from.with_name(name);
+        }
         Ok(laravel::mail::Message::new()
-            .from(laravel::mail::Address::new(&self.from))
+            .from(from)
             .subject(&self.subject)
             .text(self.text.clone()))
     }
@@ -151,18 +159,51 @@ pub enum WebhookKind {
     Teams,
 }
 
+#[derive(Clone, Default)]
+pub struct SlackOptions {
+    pub channel: Option<String>,
+    pub username: Option<String>,
+    pub icon: Option<String>,
+}
+
 pub struct WebhookChannel {
     pub kind: WebhookKind,
     pub url: String,
     pub client: reqwest::blocking::Client,
+    pub slack: SlackOptions,
 }
 
 impl WebhookChannel {
+    pub fn new(kind: WebhookKind, url: impl Into<String>) -> Self {
+        Self {
+            kind,
+            url: url.into(),
+            client: reqwest::blocking::Client::new(),
+            slack: SlackOptions::default(),
+        }
+    }
+
     pub fn payload(&self, application: &str, results: &Snapshot) -> Value {
         let heading = format!("{application} health check results");
         match self.kind {
             WebhookKind::Slack => {
-                json!({ "text": heading, "attachments": results.check_results.iter().map(|r| json!({"title": r.label, "text": r.notification_message, "color": r.status.slack_color()})).collect::<Vec<_>>() })
+                let mut payload = json!({ "text": heading, "attachments": results.check_results.iter().map(|r| json!({"title": r.label, "text": r.notification_message, "color": r.status.slack_color()})).collect::<Vec<_>>() });
+                for (key, value) in [
+                    ("channel", &self.slack.channel),
+                    ("username", &self.slack.username),
+                ] {
+                    if let Some(value) = value {
+                        payload[key] = json!(value);
+                    }
+                }
+                if let Some(icon) = &self.slack.icon {
+                    payload[if icon.starts_with(':') {
+                        "icon_emoji"
+                    } else {
+                        "icon_url"
+                    }] = json!(icon);
+                }
+                payload
             }
             WebhookKind::Teams => {
                 let mut body = vec![

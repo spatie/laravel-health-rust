@@ -36,7 +36,7 @@ Run Laravel's `schedule:run` once per minute or use `schedule:work`. The package
 
 ### Customize the cache store
 
-Use the same shared cache adapter in the heartbeat command and check runner contexts. You can set `cache_key` to give this application its own heartbeat key.
+Set `ScheduleCheck::cache_store` to a named Laravel store. Both the heartbeat command and the check use that selection. Use a shared database or Redis cache across processes. You can set `cache_key` to give this application its own heartbeat key.
 
 ### Customizing the maximum heart beat age
 
@@ -71,7 +71,7 @@ The easiest way to set up pinging is through your `.env` file:
 SCHEDULE_HEARTBEAT_URL=https://your-monitoring-service.com/ping/abc123
 ```
 
-Read the URL when configuring the check:
+The provider reads this variable into `HealthConfig`. A check-specific URL overrides it:
 
 ```rust
 use spatie_health::checks::ScheduleCheck;

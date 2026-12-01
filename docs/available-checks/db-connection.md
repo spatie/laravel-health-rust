@@ -16,7 +16,7 @@ let mut health = Health::new();
 health.checks([DatabaseCheck::new(std::sync::Arc::new(LaravelDatabase)).registered()])?;
 ```
 
-`LaravelDatabase` resolves default or named connections from Laravel's real database manager. Enable `service-clients` to use the external `adapters::SqlDiagnostics` client for MySQL and PostgreSQL instead.
+`LaravelDatabase` resolves default or named connections from Laravel's database manager. Enable `service-clients` for native MySQL and PostgreSQL drivers, or enable those features on your application's `laravel` dependency.
 
 ### Specifying the database connection
 

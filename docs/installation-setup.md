@@ -10,28 +10,48 @@ You can install the package using a local path dependency:
 spatie-laravel-health = { path = "../laravel-health-rust" }
 ```
 
-Requires Rust 1.99+. The package depends on the published `laravel-rust` 0.1.0 framework. Enable `service-clients` for optional external SQL, Redis, SMTP or Reverb probes. The `rust-health` sample binary uses Laravel's console and server without an extra feature.
+Requires Rust 1.99+. The package depends on `laravel-rust` 0.1.0. Enable `service-clients` for native MySQL, PostgreSQL and Redis diagnostics and optional SMTP and Reverb clients. The `rust-health` sample binary uses Laravel's console and server without an extra feature.
 
 ## Configuring the package
 
-You can configure checks, result stores and notifications on your `Health` instance.
+Register `integration::service_provider(HealthFactory(Arc::new(|| { /* build Health */ })))` with `Application::configure().with_providers(...)`. The provider registers typed defaults, migrations, commands and the heartbeat dispatcher through package tools. The [complete example](https://github.com/spatie/laravel-health-rust/blob/main/examples/framework.rs) runs a command on the framework.
 
-Examples use your application's probes: `database`, `redis`, `supervisor`, `broadcaster`, `backups` and `mailer`. Use `checks::LaravelDatabase` for the framework database and `notifications::LaravelMailer` for framework notifications. External services can supply their own diagnostic probes. Laravel commands and routes run blocking checks inside `block_in_place`; direct callers must do the same inside a multithread runtime and application scope.
+Build your runner with `Health::configured()` inside the factory to use these defaults. It stores history through `HealthHistory` for five days and enables configured notification channels. `Health::new()` starts without stores or channels.
+
+Change typed settings in `.with_config(|config, env| { ... })` after provider defaults:
 
 ```rust
-use spatie_health::{Check, Health, checks::UsedDiskSpaceCheck, stores::JsonFileStore};
+use spatie_health::config::{HealthConfig, StoreConfig};
 
-let mut health = Health::new();
-health.checks([UsedDiskSpaceCheck::new().registered()])?;
-health.stores.push(Box::new(JsonFileStore("health.json".into())));
-health.notifications.enabled = true;
+let mut settings = HealthConfig::default();
+settings.stores = vec![StoreConfig::Disk {
+    disk: "local".into(),
+    path: "health.json".into(),
+}];
+settings.throttle = std::time::Duration::from_secs(15 * 60);
 ```
 
-Register `integration::service_provider(HealthFactory(Arc::new(|| { /* build Health */ })))` with `Application::configure().with_providers(...)`. The provider uses `spatie-laravel-package-tools` for endpoint defaults, the factory binding and console commands. The [complete example](https://github.com/spatie/laravel-health-rust/blob/main/examples/framework.rs) boots the real framework and runs a command. The factory runs in application context, so it can resolve `laravel::db::default_connection()` and construct stores using the application's services. Scheduling and routes remain application-owned and opt-in.
+Apply the settings with `config.set(settings)`, or edit `config.section_mut::<HealthConfig>()`. Set HTTP settings through `web::EndpointOptions` in the same way. Checks and factories run inside the application scope. Synchronous probes use Laravel's blocking task support, including on the native single-thread test runtime. Use `integration::run` or `integration::blocking` from async application code.
+
+The provider reads these environment variables:
+
+- `HEALTH_NOTIFICATIONS_ENABLED` defaults to `true`.
+- `HEALTH_NOTIFICATIONS_ONLY_ON_FAILURE` defaults to `false`.
+- `HEALTH_NOTIFICATION_THROTTLE_MINUTES` defaults to `60`.
+- `HEALTH_TO_ADDRESS` accepts comma-separated mail recipients. `MAIL_FROM_ADDRESS` and `MAIL_FROM_NAME` set the sender.
+- `HEALTH_SLACK_WEBHOOK_URL` and `HEALTH_TEAMS_WEBHOOK_URL` enable webhook channels.
+- `SCHEDULE_HEARTBEAT_URL` and `HORIZON_HEARTBEAT_URL` set successful-check pings.
+- `HEALTH_SECRET_TOKEN` protects routes with `X-Secret-Token`.
+- `OH_DEAR_HEALTH_CHECK_SECRET` protects the Oh Dear route.
+- `HEALTH_ALWAYS_SEND_FRESH_RESULTS` defaults to `false`.
+- `HEALTH_JSON_RESULTS_FAILURE_STATUS` defaults to `200`.
+- `HEALTH_TREAT_SKIPPED_AS_FAILURE` defaults to `true`.
+
+Use `LaravelDatabase` and `LaravelRedis` for native named connections, `DiskBackups` for native storage and `LaravelMailer` for notification mail. Traits remain available for external diagnostic services. Routes and scheduling are application-owned and opt-in.
 
 ## Migrating the database
 
-This package can store health check results [in various ways](storing-results/general.md). When using `DatabaseStore`, the check results will be stored in the database. Its constructor creates the `health_history` table automatically.
+This package can store health check results [in various ways](storing-results/general.md). For the default `ModelStore<HealthHistory>`, run Laravel's `migrate` command after registering the provider. The package migration creates `health_history` on the default database. Custom models require their own migrations. Constructors do not create tables.
 
 Laravel's database cache and queue need their own framework tables. Add migrations using `laravel::cache::tables!()` and `laravel::queue::tables!()`, then run the application's migrations. Set `CACHE_STORE=database` and `QUEUE_CONNECTION=database` with a configured SQLite connection for a shared local setup. The package does not create framework-owned tables.
 

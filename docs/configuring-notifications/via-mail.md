@@ -5,7 +5,7 @@ weight: 2
 
 When a check starts returning warnings or failures, you can get notified via mail.
 
-To do this you must add a `MailChannel` to your notification channels and supply your application's mailer.
+Set `HEALTH_TO_ADDRESS` to comma-separated recipients and build the runner with `Health::configured()`. The provider reads `MAIL_FROM_ADDRESS` and `MAIL_FROM_NAME` for the sender. To configure a channel manually, add a `MailChannel` and supply your application's mailer.
 
 You can configure the to/from of the sent mails like this:
 

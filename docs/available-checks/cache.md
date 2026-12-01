@@ -18,4 +18,4 @@ health.checks([CacheCheck::new().registered()])?;
 
 ### Specifying the cache driver
 
-To check another cache driver, supply its `Cache` adapter in the `Context` used to run the checks.
+Set `CacheCheck::store` to the name of a Laravel cache store. The check writes, reads and removes a unique probe value through that native repository. With no selection, it uses the default cache.
