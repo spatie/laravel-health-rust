@@ -33,9 +33,20 @@ thiserror = "2"
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+return_self_not_must_use = "warn"
+manual_let_else = "warn"
+implicit_clone = "warn"
+cloned_instead_of_copied = "warn"
+inefficient_to_string = "warn"
+match_same_arms = "warn"
+redundant_clone = "warn"
+needless_collect = "warn"
+
 [dependencies]
 laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
-spatie-laravel-package-tools = { git = "https://github.com/spatie/laravel-package-tools-rust", rev = "09feff2a23651bc4c98242213f5f99f5763817a8", features = ["database"] }
+spatie-laravel-package-tools = { git = "https://github.com/spatie/laravel-package-tools-rust", rev = "f6bd3392e3376617a7835b898d9b4daeae54bf55", features = ["database"] }
 clap = { version = "4.5", features = ["derive"] }
 serde.workspace = true
 serde_json.workspace = true

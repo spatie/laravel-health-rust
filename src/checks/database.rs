@@ -85,10 +85,11 @@ impl DatabaseDiagnostics for LaravelDatabase {
             .block_on(connection.query(sql).select_one())?
             .ok_or_else(|| Error::Invalid("database returned no connection count".into()))?
             .try_get::<i64>("connections")?;
-        u64::try_from(count).map_err(|error| Error::Invalid(error.to_string()))
+        Ok(u64::try_from(count)?)
     }
 }
 
+#[must_use]
 pub struct DatabaseCheck {
     probe: Arc<dyn DatabaseDiagnostics>,
     connection: String,
@@ -118,6 +119,7 @@ impl Check for DatabaseCheck {
     }
 }
 
+#[must_use]
 pub struct DatabaseSizeCheck {
     probe: Arc<dyn DatabaseDiagnostics>,
     connection: String,
@@ -160,6 +162,7 @@ impl Check for DatabaseSizeCheck {
     }
 }
 
+#[must_use]
 pub struct DatabaseTableSizeCheck {
     probe: Arc<dyn DatabaseDiagnostics>,
     connection: String,
@@ -205,6 +208,7 @@ impl Check for DatabaseTableSizeCheck {
     }
 }
 
+#[must_use]
 pub struct DatabaseConnectionCountCheck {
     probe: Arc<dyn DatabaseDiagnostics>,
     connection: String,

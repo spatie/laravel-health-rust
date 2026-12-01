@@ -30,13 +30,10 @@ impl Check for FlareErrorOccurrenceCountCheck {
     }
     fn run(&self, ctx: &Context<'_>) -> Result<CheckResult> {
         let date = |seconds: u64| -> Result<String> {
-            Ok(jiff::Timestamp::from_second(
-                i64::try_from(seconds).map_err(|e| Error::Invalid(e.to_string()))?,
-            )
-            .map_err(|e| Error::Invalid(e.to_string()))?
-            .to_zoned(jiff::tz::TimeZone::UTC)
-            .strftime("%Y-%m-%d %H:%M:%S")
-            .to_string())
+            Ok(jiff::Timestamp::from_second(i64::try_from(seconds)?)?
+                .to_zoned(jiff::tz::TimeZone::UTC)
+                .strftime("%Y-%m-%d %H:%M:%S")
+                .to_string())
         };
         let body: Value = self
             .client

@@ -40,21 +40,17 @@ impl BackupSource for DiskBackups {
                         .file_stem()
                         .and_then(|stem| stem.to_str())
                         .ok_or_else(|| Error::Invalid("backup filename is not UTF-8".into()))?;
-                    let timezone = jiff::tz::TimeZone::get(&self.timezone)
-                        .map_err(|error| Error::Invalid(error.to_string()))?;
+                    let timezone = jiff::tz::TimeZone::get(&self.timezone)?;
                     let date = jiff::civil::DateTime::strptime(format, stem)
-                        .and_then(|date| date.to_zoned(timezone))
-                        .map_err(|error| Error::Invalid(error.to_string()))?;
-                    u64::try_from(date.timestamp().as_second())
-                        .map_err(|error| Error::Invalid(error.to_string()))?
+                        .and_then(|date| date.to_zoned(timezone))?;
+                    u64::try_from(date.timestamp().as_second())?
                 } else {
                     metadata
                         .last_modified
                         .ok_or_else(|| {
                             Error::Invalid(format!("backup {path} has no modification time"))
                         })?
-                        .duration_since(UNIX_EPOCH)
-                        .map_err(|error| Error::Invalid(error.to_string()))?
+                        .duration_since(UNIX_EPOCH)?
                         .as_secs()
                 };
                 files.push(BackupFile {

@@ -2,6 +2,7 @@ use crate::{Check, CheckResult, Context, Result};
 use serde_json::Value;
 use std::time::Duration;
 
+#[must_use]
 pub struct PingCheck {
     pub url: String,
     pub method: reqwest::Method,
@@ -101,13 +102,10 @@ impl Check for MeilisearchCheck {
         if let Some(token) = &self.token {
             request = request.bearer_auth(token);
         }
-        let response = match request.send() {
-            Ok(response) => response,
-            Err(_) => {
-                return Ok(CheckResult::make()
-                    .failed("Could not reach Meilisearch")
-                    .short_summary("Unreachable"));
-            }
+        let Ok(response) = request.send() else {
+            return Ok(CheckResult::make()
+                .failed("Could not reach Meilisearch")
+                .short_summary("Unreachable"));
         };
         if !response.status().is_success() {
             return Ok(CheckResult::make().failed("Meilisearch returned an HTTP error"));

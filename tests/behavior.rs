@@ -104,7 +104,66 @@ impl Check for Sequence {
 }
 
 #[test]
-fn registration_is_atomic_and_runs_keep_order_statuses_and_crash_isolation() -> Result<()> {
+fn registration_rejects_empty_and_duplicate_names_without_adding_checks() -> Result<()> {
+    let mut health = Health::new();
+    health.checks([CacheCheck::new().registered()])?;
+
+    assert!(matches!(
+        health.checks([
+            DebugModeCheck::new().registered(),
+            CacheCheck::new().registered(),
+        ]),
+        Err(Error::DuplicateCheckName(name)) if name == "Cache"
+    ));
+    assert!(matches!(
+        health.checks([
+            DebugModeCheck::new().registered(),
+            DebugModeCheck::new().registered(),
+        ]),
+        Err(Error::DuplicateCheckName(name)) if name == "DebugMode"
+    ));
+    assert!(matches!(
+        health.checks([DebugModeCheck::new().registered().name(" \t")]),
+        Err(Error::EmptyCheckName)
+    ));
+    assert_eq!(health.registered_checks().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn invalid_schedules_return_typed_errors() {
+    assert!(matches!(
+        CacheCheck::new().registered().cron("* * * *", "UTC"),
+        Err(Error::CronFieldCount)
+    ));
+    assert!(matches!(
+        CacheCheck::new().registered().cron("60 * * * *", "UTC"),
+        Err(Error::Cron(_))
+    ));
+    assert!(matches!(
+        CacheCheck::new()
+            .registered()
+            .cron("* * * * *", "not/a/timezone"),
+        Err(Error::Date(_))
+    ));
+}
+
+#[test]
+fn disk_space_thresholds_can_be_configured_fluently() -> Result<()> {
+    let fixture = Fixture::new();
+    for (warning, failure, expected) in [(0, 100, Status::Warning), (100, 0, Status::Failed)] {
+        let result = UsedDiskSpaceCheck::new()
+            .filesystem_name(fixture._directory.path())
+            .warn_when_used_space_is_above_percentage(warning)
+            .fail_when_used_space_is_above_percentage(failure)
+            .run(&fixture.ctx())?;
+        assert_eq!(result.status, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn runs_keep_registration_order_and_isolate_probe_errors() -> Result<()> {
     let f = Fixture::new();
     let mut health = Health::new();
     health.checks([
@@ -119,14 +178,6 @@ fn registration_is_atomic_and_runs_keep_order_statuses_and_crash_isolation() -> 
         CacheCheck::new().registered().unless(|_| true),
         OptimizedAppCheck::new().registered(),
     ])?;
-    assert!(
-        health
-            .checks([
-                DebugModeCheck::new().registered().name("new"),
-                DebugModeCheck::new().registered()
-            ])
-            .is_err()
-    );
     assert_eq!(health.registered_checks().len(), 5);
     let report = health.run(&f.ctx(), RunOptions::default())?.unwrap();
     assert_eq!(
@@ -292,6 +343,10 @@ fn laravel_cache_expires_at_deadline_and_atomic_add_has_one_winner() -> Result<(
     let cache = f.cache.clone();
     let now = f.ctx().now();
     cache.put("key", json!("old"), Duration::from_secs(10))?;
+    #[expect(
+        clippy::needless_collect,
+        reason = "spawn all contenders before joining any thread"
+    )]
     let handles: Vec<_> = (0..8)
         .map(|_| {
             let c = cache.clone();
@@ -659,9 +714,11 @@ fn backup_globs_filter_files_and_parse_filename_dates_in_the_selected_timezone()
     let expected: jiff::Timestamp = "2026-11-20T08:30:00Z".parse().unwrap();
     assert_eq!(files[0].modified_at, expected.as_second() as u64);
     std::fs::write(directory.path().join("invalid.zip"), b"bad date")?;
-    assert!(source.files().is_err());
+    assert!(matches!(source.files(), Err(Error::Date(_))));
     source.pattern = format!("{}/*.missing", directory.path().display());
     assert!(source.files()?.is_empty());
+    source.pattern = "[".into();
+    assert!(matches!(source.files(), Err(Error::GlobPattern(_))));
     Ok(())
 }
 
@@ -751,7 +808,9 @@ fn named_fakes_keep_conditions_and_termination_hooks_receive_host_context() -> R
     assert_eq!(snapshot.check_results[0].label, "Primary cache");
     assert_eq!(snapshot.check_results[0].status, Status::Failed);
     assert_eq!(snapshot.check_results[1].status, Status::Skipped);
-    assert!(health.fake("missing", CacheCheck::new()).is_err());
+    assert!(
+        matches!(health.fake("missing", CacheCheck::new()), Err(Error::UnknownCheck(name)) if name == "missing")
+    );
     health.terminate(&json!({"path":"/orders"}), &json!({"status":201}))?;
     assert_eq!(terminated.load(Ordering::SeqCst), 201);
     Ok(())

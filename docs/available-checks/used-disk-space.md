@@ -22,12 +22,13 @@ health.checks([UsedDiskSpaceCheck::new().registered()])?;
 
 ### Customizing the thresholds
 
-To customize the used disk space percentages, you can set `warning_threshold` and `error_threshold`.
+Chain threshold setters and select a path on the filesystem to monitor:
 
 ```rust
 use spatie_health::checks::UsedDiskSpaceCheck;
 
-let mut check = UsedDiskSpaceCheck::new();
-check.warning_threshold = 60;
-check.error_threshold = 80;
+let check = UsedDiskSpaceCheck::new()
+    .filesystem_name(".")
+    .warn_when_used_space_is_above_percentage(60)
+    .fail_when_used_space_is_above_percentage(80);
 ```

@@ -53,6 +53,11 @@ impl<M: HistoryModel> ModelStore<M> {
         })
     }
 
+    /// Read an inclusive timestamp range, oldest first, with database pagination.
+    ///
+    /// # Errors
+    /// Returns [`crate::Error::Integer`] if either bound exceeds `i64::MAX`, or
+    /// an error from the database or snapshot decoder.
     pub fn history(
         &self,
         from: u64,
@@ -60,9 +65,11 @@ impl<M: HistoryModel> ModelStore<M> {
         offset: usize,
         limit: usize,
     ) -> Result<Vec<Snapshot>> {
+        let from = i64::try_from(from)?;
+        let until = i64::try_from(until)?;
         self.bridge.wait(async {
             M::query()
-                .filter(col("finished_at").ge(from as i64) & col("finished_at").le(until as i64))
+                .filter(col("finished_at").ge(from) & col("finished_at").le(until))
                 .order_by("finished_at")
                 .order_by("id")
                 .offset(offset as u64)
@@ -78,9 +85,11 @@ impl<M: HistoryModel> ModelStore<M> {
 
 impl<M: HistoryModel> ResultStore for ModelStore<M> {
     fn save(&mut self, snapshot: &Snapshot) -> Result<()> {
-        let cutoff = snapshot
-            .finished_at
-            .saturating_sub(self.keep_history.as_secs());
+        let cutoff = i64::try_from(
+            snapshot
+                .finished_at
+                .saturating_sub(self.keep_history.as_secs()),
+        )?;
         self.bridge.wait(async {
             let database = match M::META.connection {
                 Some(name) => db::connection(name)?,
@@ -90,7 +99,7 @@ impl<M: HistoryModel> ResultStore for ModelStore<M> {
                 .transaction(async |_| {
                     M::store(snapshot).await?;
                     M::query()
-                        .filter(col("finished_at").lt(cutoff as i64))
+                        .filter(col("finished_at").lt(cutoff))
                         .delete()
                         .await?;
                     Ok(())

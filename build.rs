@@ -48,7 +48,7 @@ fn main() {
                 if rust && line == "```" {
                     for check in ["YourCustomCheck", "UsedDiskSpaceCheck"] {
                         if snippet.contains(&format!("impl Check for {check}")) {
-                            executable.push_str(&format!("# {check}.run(&context)?;\n"));
+                            executable.push_str(&format!("# let _ = {check}.run(&context)?;\n"));
                         }
                     }
                     executable.push_str("# Ok(())\n# })))\n# }\n");
