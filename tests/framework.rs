@@ -20,6 +20,46 @@ fn application() -> Application {
     builder().create()
 }
 
+#[tokio::test]
+async fn package_migrations_are_optional_without_disabling_the_factory() -> laravel::Result<()> {
+    for skip in [false, true] {
+        let app = Application::configure()
+            .for_testing(env!("CARGO_MANIFEST_DIR"))
+            .with_env("DB_CONNECTION", "sqlite")
+            .with_env("DATABASE_URL", "sqlite::memory:")
+            .with_providers(|providers| {
+                let provider = service_provider(HealthFactory(Arc::new(|| Ok(Health::new()))));
+                providers.add(if skip {
+                    provider.without_migrations()
+                } else {
+                    provider
+                });
+            })
+            .create();
+        app.command("migrate --force --no-interaction")
+            .await
+            .assert_successful();
+        app.scope(async || {
+            assert_eq!(
+                laravel::db::connection("sqlite")?
+                    .schema()
+                    .has_table("health_history")
+                    .await?,
+                !skip
+            );
+            Ok::<_, laravel::Error>(())
+        })
+        .await?;
+        let factory = app.resolve::<HealthFactory>().await;
+        assert!((factory.0)().is_ok());
+        app.command("list")
+            .await
+            .assert_successful()
+            .assert_output_contains("health:check");
+    }
+    Ok(())
+}
+
 fn builder() -> laravel::foundation::ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))

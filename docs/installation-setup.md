@@ -3,11 +3,11 @@ title: Installation & setup
 weight: 4
 ---
 
-Install version 0.1.3 from crates.io, selecting your application's database driver:
+Install version 0.1.4 from crates.io, selecting your application's database driver:
 
 ```toml
 [dependencies]
-spatie-laravel-health = { version = "0.1.3", features = ["database-postgres"] }
+spatie-laravel-health = { version = "0.1.4", features = ["database-postgres"] }
 ```
 
 Requires Rust 1.99+. The package depends on `laravel-rust` >=0.1.0, <1.0. Enable `service-clients` for native MySQL, PostgreSQL and Redis diagnostics and optional SMTP and Reverb clients. The `rust-health` sample binary uses Laravel's console and server without an extra feature.
@@ -58,6 +58,13 @@ Use `LaravelDatabase` and `LaravelRedis` for native named connections, `DiskBack
 ## Migrating the database
 
 This package can store health check results [in various ways](storing-results/general.md). For the default `ModelStore<HealthHistory>`, run Laravel's `migrate` command after registering the provider. The package migration creates `health_history` on the default database. Custom models require their own migrations. Constructors do not create tables.
+
+When the application owns the schema or uses a store without database tables, register
+`integration::service_provider(factory).without_migrations()`. This skips all bundled
+migrations, including future additions, but keeps commands, views, services and configuration.
+Auto-registration remains enabled by default. Rust embeds migrations rather than publishing
+PHP files. The application must supply any missing tables and columns required by its stores;
+opting out does not validate or upgrade an existing schema.
 
 Laravel's database cache and queue need their own framework tables. Add migrations using `laravel::cache::tables!()` and `laravel::queue::tables!()`, then run the application's migrations. Set `CACHE_STORE=database` and `QUEUE_CONNECTION=database` with a configured SQLite connection for a shared local setup. The package does not create framework-owned tables.
 

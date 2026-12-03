@@ -7,7 +7,6 @@ use laravel::{
     config::Config,
     console::{Console, clap},
     container::Inject,
-    foundation::ServiceProvider,
     queue::{self, Queueable},
     schedule::Schedule,
 };
@@ -36,7 +35,8 @@ impl Clock for SystemClock {
 pub struct HealthFactory(pub Arc<dyn Fn() -> Result<Health> + Send + Sync>);
 
 /// Register endpoint defaults, the application-owned health factory and commands.
-pub fn service_provider(factory: HealthFactory) -> impl ServiceProvider {
+/// Call `.without_migrations()` when the application owns the schema.
+pub fn service_provider(factory: HealthFactory) -> Package {
     Package::new("health")
         .config(|config, env| {
             config.set(crate::web::EndpointOptions::from_env(env));
