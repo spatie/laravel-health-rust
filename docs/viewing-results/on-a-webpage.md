@@ -10,7 +10,7 @@ Register the package provider and mount the public `web::page` handler on an app
 Enable an HTML view engine on your application's Laravel dependency:
 
 ```toml
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["minijinja", "database-sqlite"] }
+laravel = { package = "laravel-rust", version = ">=0.1.0, <1.0", default-features = false, features = ["minijinja", "database-sqlite"] }
 ```
 
 Choose your own database backend instead of SQLite when appropriate. Health does not enable MiniJinja in its production dependencies; JSON endpoints, probes and commands do not require a template engine. To use the bundled dashboard server, run `cargo run --features database-sqlite,laravel/minijinja --bin rust-health -- serve`.
