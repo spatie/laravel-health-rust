@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- Add `integration::service_provider(factory).without_migrations()` through Package Tools 0.1.5 without changing public configuration structs. Auto-registration remains enabled by default.
+- Keep commands, views and the health factory when applications own the schema or use non-database stores. Opting out skips all bundled migrations, including future additions; applications must supply missing schema.
+
 ## 0.1.3 - Unreleased
 
 - Allow Laravel Rust and package-tools releases below 1.0 while retaining the existing minimum versions.
