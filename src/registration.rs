@@ -103,7 +103,7 @@ impl RegisteredCheck {
         let now = Timestamp::from_second(seconds - seconds % 60)?;
         Ok(self
             .schedule
-            .is_time_matching(&now.to_zoned(self.timezone.clone()))?
+            .is_time_matching(&now.to_zoned_datetime(self.timezone.clone()))?
             && self.conditions.iter().all(|condition| condition(context)))
     }
 

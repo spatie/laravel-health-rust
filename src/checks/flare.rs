@@ -31,7 +31,7 @@ impl Check for FlareErrorOccurrenceCountCheck {
     fn run(&self, ctx: &Context<'_>) -> Result<CheckResult> {
         let date = |seconds: u64| -> Result<String> {
             Ok(jiff::Timestamp::from_second(i64::try_from(seconds)?)?
-                .to_zoned(jiff::tz::TimeZone::UTC)
+                .to_zoned_datetime(jiff::tz::TimeZone::UTC)
                 .strftime("%Y-%m-%d %H:%M:%S")
                 .to_string())
         };
