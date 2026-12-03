@@ -325,7 +325,7 @@ impl<'a> Dashboard<'a> {
                     .ok()
                     .and_then(|t| jiff::Timestamp::from_second(t).ok())
                     .map(|t| {
-                        t.to_zoned(jiff::tz::TimeZone::UTC)
+                        t.to_zoned_datetime(jiff::tz::TimeZone::UTC)
                             .strftime("%d %b %Y at %H:%M:%S UTC")
                             .to_string()
                     })

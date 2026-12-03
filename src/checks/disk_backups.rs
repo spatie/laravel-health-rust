@@ -42,7 +42,7 @@ impl BackupSource for DiskBackups {
                         .ok_or_else(|| Error::Invalid("backup filename is not UTF-8".into()))?;
                     let timezone = jiff::tz::TimeZone::get(&self.timezone)?;
                     let date = jiff::civil::DateTime::strptime(format, stem)
-                        .and_then(|date| date.to_zoned(timezone))?;
+                        .and_then(|date| date.to_zoned_datetime(timezone))?;
                     u64::try_from(date.timestamp().as_second())?
                 } else {
                     metadata

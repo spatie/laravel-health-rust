@@ -47,7 +47,7 @@ impl BackupSource for GlobBackups {
                     .and_then(|s| s.split('.').next())
                     .ok_or_else(|| Error::Invalid("backup filename is not UTF-8".into()))?;
                 let date = jiff::civil::DateTime::strptime(format, filename)
-                    .and_then(|date| date.to_zoned(timezone.clone()))?;
+                    .and_then(|date| date.to_zoned_datetime(timezone.clone()))?;
                 u64::try_from(date.timestamp().as_second())?
             } else {
                 metadata
