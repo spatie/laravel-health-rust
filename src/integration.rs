@@ -48,7 +48,7 @@ pub fn service_provider(factory: HealthFactory) -> Package {
         .command::<ResumeCommand>()
         .command::<QueueCommand>()
         .command::<ScheduleCommand>()
-        .migrations(laravel::db::migrations!("database/migrations"))
+        .migrations(spatie_package_tools::migrations!("database/migrations"))
         .views("health", laravel::embed!("resources/views"))
         .register(move |app| {
             app.routing()
