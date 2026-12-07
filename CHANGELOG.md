@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.6
+
+- Require serde_json 1.0.157 to fix RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
+
 ## 0.1.5
 
 - Register bundled migrations on Laravel Rust 0.1 and 0.2 through Package Tools 0.1.6. Laravel 0.1.0 remains supported.
