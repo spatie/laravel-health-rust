@@ -15,7 +15,7 @@ pub trait DatabaseDiagnostics: Send + Sync {
 pub struct LaravelDatabase;
 
 impl LaravelDatabase {
-    fn connection(name: &str) -> Result<laravel::db::AnyConnection> {
+    fn connection(name: &str) -> Result<laravel::db::Connection> {
         Ok(if name == "default" {
             laravel::db::default_connection()?
         } else {

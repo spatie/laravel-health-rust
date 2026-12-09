@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7 - 2026-12-09
+
+- Support Laravel Rust 0.3's unified database API and register migrations through Package Tools 0.1.8. These are the new minimum supported versions.
+- Refresh locked dependencies and test the supported minimum and latest framework releases.
+
 ## 0.1.6
 
 - Require serde_json 1.0.157 to fix RUSTSEC-2026-0649 and RUSTSEC-2026-0650.

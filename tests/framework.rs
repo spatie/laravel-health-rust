@@ -2,8 +2,7 @@
 //! command, events, backup, notifications and result-store suites.
 use laravel::{
     Application,
-    config::database::ConnectionConfig,
-    db::sqlx::sqlite::SqliteConnectOptions,
+    config::database::{ConnectionConfig, SqliteOptions},
     testing::{MakesConsoleRequests, MakesHttpRequests, RunsJobs},
 };
 use spatie_health::{
@@ -70,9 +69,8 @@ fn builder() -> laravel::foundation::ApplicationBuilder {
             ("HEALTH_JSON_RESULTS_FAILURE_STATUS", "503"),
         ])
         .with_config(|config, _| {
-            // refresh_database serializes these options; SQLx rejects Windows backslashes.
             let mut database = ConnectionConfig::sqlite(
-                SqliteConnectOptions::new()
+                SqliteOptions::new()
                     .filename(format!(
                         "{}/health-test",
                         env!("CARGO_MANIFEST_DIR").replace('\\', "/")
