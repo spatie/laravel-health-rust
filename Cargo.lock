@@ -3589,6 +3589,7 @@ dependencies = [
  "thiserror",
  "tiny_http",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -3923,6 +3924,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "futures-util",
  "libc",
  "pin-project-lite",
  "tokio",

@@ -268,7 +268,8 @@ impl HeartbeatDispatcher {
             // Scheduled commands already have a deep poll stack. Preserve their
             // context and transaction callbacks without nesting queue dispatch on it.
             Box::pin(async move {
-                laravel::task::spawn(async move { pending.await.map(|_| ()) }).await?
+                let task = laravel::task::spawn(async move { pending.await.map(|_| ()) });
+                tokio_util::task::AbortOnDropHandle::new(task).await?
             })
         }))
     }
