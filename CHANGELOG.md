@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.8 - 2026-12-21
+
+- Require Package Tools >=0.1.10, <1.0 and return `Package<HealthFactory>` from `integration::service_provider` to use its typed provider API. Thanks to Ngô Quốc Đạt (@datlechin) for reporting [#32](https://github.com/spatie/laravel-health-rust/issues/32) and proposing the fix in [#33](https://github.com/spatie/laravel-health-rust/pull/33).
+- Support Laravel Rust 0.4 migrations while retaining Laravel Rust 0.3.0 as the minimum supported framework version.
+- Dispatch scheduled heartbeat jobs in a context-aware task to avoid nesting queue operations on the scheduler's poll stack, preserving after-commit behavior.
+- Upgrade the blocking HTTP transports to reqwest 0.13. Public HTTP client fields and `Error::Http` now use reqwest 0.13 types.
+- Refresh dependencies and test Laravel Rust 0.3, 0.4, and the latest release. Thanks to Mohamed Elkmeshi (@MElkmeshi) for #30.
+- Approved release exception for the known Windows scheduler stack overflow in Laravel Rust 0.4.0, tracked in [laravel/rust-framework#1278](https://github.com/laravel/rust-framework/issues/1278) and fixed by the merged but unreleased [#1311](https://github.com/laravel/rust-framework/pull/1311). This is the only approved failing-check exception; tests remain enabled and stack sizes are unchanged.
+
 ## 0.1.7 - 2026-12-09
 
 - Support Laravel Rust 0.3's unified database API and register migrations through Package Tools 0.1.8. These are the new minimum supported versions.

@@ -3,14 +3,14 @@ title: Installation & setup
 weight: 4
 ---
 
-Install version 0.1.7 from crates.io, selecting your application's database driver:
+Install version 0.1.8 from crates.io, selecting your application's database driver:
 
 ```toml
 [dependencies]
-spatie-laravel-health = { version = "0.1.7", features = ["database-postgres"] }
+spatie-laravel-health = { version = "0.1.8", features = ["database-postgres"] }
 ```
 
-Requires Rust 1.99+. The package depends on `laravel-rust` >=0.3.0, <1.0. Enable `service-clients` for native MySQL, PostgreSQL and Redis diagnostics and optional SMTP and Reverb clients. The `rust-health` sample binary uses Laravel's console and server without an extra feature.
+Requires Rust 1.99+. The package depends on `laravel-rust` >=0.3.0, <1.0 and `spatie-laravel-package-tools` >=0.1.10, <1.0. Enable `service-clients` for native MySQL, PostgreSQL and Redis diagnostics and optional SMTP and Reverb clients. The `rust-health` sample binary uses Laravel's console and server without an extra feature.
 
 No database driver is enabled by default. Select `database-postgres`, `database-mysql`, or `database-sqlite` here or on your application's `laravel-rust` dependency. SQLite is enabled only for this repository's tests. Existing SQLite applications upgrading from 0.1.0 to 0.1.1 must enable `database-sqlite` explicitly.
 
@@ -21,6 +21,8 @@ As of 0.1.2, the optional `web::page` dashboard uses Laravel views and requires 
 ## Configuring the package
 
 Register `integration::service_provider(HealthFactory(Arc::new(|| { /* build Health */ })))` with `Application::configure().with_providers(...)`. The provider registers typed defaults, migrations, commands and the heartbeat dispatcher through package tools. The [complete example](https://github.com/spatie/laravel-health-rust/blob/main/examples/framework.rs) runs a command on the framework.
+
+The function returns `spatie_package_tools::Package<HealthFactory>`. Use this type if you explicitly annotate the provider's return type; `HealthFactory` gives the provider its own identity alongside other packages.
 
 Build your runner with `Health::configured()` inside the factory to use these defaults. It stores history through `HealthHistory` for five days and enables configured notification channels. `Health::new()` starts without stores or channels.
 

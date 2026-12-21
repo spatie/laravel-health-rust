@@ -36,7 +36,7 @@ pub struct HealthFactory(pub Arc<dyn Fn() -> Result<Health> + Send + Sync>);
 
 /// Register endpoint defaults, the application-owned health factory and commands.
 /// Call `.without_migrations()` when the application owns the schema.
-pub fn service_provider(factory: HealthFactory) -> Package {
+pub fn service_provider(factory: HealthFactory) -> Package<HealthFactory> {
     Package::new("health")
         .config(|config, env| {
             config.set(crate::web::EndpointOptions::from_env(env));
@@ -265,7 +265,12 @@ impl HeartbeatDispatcher {
     ) -> Self {
         Self(Arc::new(move |heartbeat, queue| {
             let pending = dispatch(heartbeat).on_queue(queue);
-            Box::pin(async move { pending.await.map(|_| ()) })
+            // Scheduled commands already have a deep poll stack. Preserve their
+            // context and transaction callbacks without nesting queue dispatch on it.
+            Box::pin(async move {
+                let task = laravel::task::spawn(async move { pending.await.map(|_| ()) });
+                tokio_util::task::AbortOnDropHandle::new(task).await?
+            })
         }))
     }
 }
@@ -332,5 +337,45 @@ impl ScheduleCommand {
         }
         console.line("Schedule heartbeat recorded");
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{HeartbeatDispatcher, HeartbeatJob};
+
+    #[tokio::test]
+    async fn heartbeat_dispatch_waits_for_the_callers_transaction() -> laravel::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let application = laravel::Application::configure()
+            .for_testing(directory.path())
+            .with_config(|config, _| {
+                config.database.default = "sqlite".into();
+                config.database.connections.insert(
+                    "sqlite".into(),
+                    laravel::config::database::ConnectionConfig::new("sqlite::memory:"),
+                );
+            })
+            .create();
+        application
+            .scope(async || {
+                let queue = laravel::queue::fake();
+                Box::pin(laravel::db::transaction(async |_| {
+                    (HeartbeatDispatcher::default().0)(
+                        HeartbeatJob {
+                            cache_key: "heartbeat".into(),
+                            cache_store: None,
+                        },
+                        "default".into(),
+                    )
+                    .await?;
+                    queue.assert_nothing_pushed();
+                    Ok(())
+                }))
+                .await?;
+                queue.assert_pushed::<HeartbeatJob>();
+                Ok(())
+            })
+            .await
     }
 }
