@@ -27,7 +27,8 @@ async fn package_migrations_are_optional_without_disabling_the_factory() -> lara
             .with_env("DB_CONNECTION", "sqlite")
             .with_env("DATABASE_URL", "sqlite::memory:")
             .with_providers(|providers| {
-                let provider = service_provider(HealthFactory(Arc::new(|| Ok(Health::new()))));
+                let provider: spatie_package_tools::Package<HealthFactory> =
+                    service_provider(HealthFactory(Arc::new(|| Ok(Health::new()))));
                 providers.add(if skip {
                     provider.without_migrations()
                 } else {
