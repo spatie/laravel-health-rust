@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8 - Unreleased
+
+- Require Package Tools >=0.1.10, <1.0, where `Package` takes a type, and return `Package<HealthFactory>` from `service_provider`, so the provider builds again and keeps an identity of its own beside other packages.
+
 ## 0.1.7 - 2026-12-09
 
 - Support Laravel Rust 0.3's unified database API and register migrations through Package Tools 0.1.8. These are the new minimum supported versions.

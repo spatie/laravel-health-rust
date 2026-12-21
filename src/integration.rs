@@ -36,7 +36,7 @@ pub struct HealthFactory(pub Arc<dyn Fn() -> Result<Health> + Send + Sync>);
 
 /// Register endpoint defaults, the application-owned health factory and commands.
 /// Call `.without_migrations()` when the application owns the schema.
-pub fn service_provider(factory: HealthFactory) -> Package {
+pub fn service_provider(factory: HealthFactory) -> Package<HealthFactory> {
     Package::new("health")
         .config(|config, env| {
             config.set(crate::web::EndpointOptions::from_env(env));

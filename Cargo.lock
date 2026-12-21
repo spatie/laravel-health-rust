@@ -3642,7 +3642,7 @@ dependencies = [
 
 [[package]]
 name = "spatie-laravel-health"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "axum",
  "clap",
@@ -3668,9 +3668,9 @@ dependencies = [
 
 [[package]]
 name = "spatie-laravel-package-tools"
-version = "0.1.8"
+version = "0.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "118dc169512ba22bb80f6fe2b9147dc96f3fb7a3db2d061831350b4c115ee7e3"
+checksum = "877f33653bdccd70b2d278df93b9994a0e262b669a441114c1841c4e7774edcd"
 dependencies = [
  "laravel-rust",
  "laravel-rust-database-macros",
